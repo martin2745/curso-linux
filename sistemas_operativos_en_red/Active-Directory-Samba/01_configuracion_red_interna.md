@@ -1,104 +1,63 @@
-# 01 Configuración red interna
+# Configuración de red estática y Netplan
 
 ## Índice
 
-1. [Implementación de Infraestructura de Dominio con Samba 4 en Linux](#implementación-de-infraestructura-de-dominio-con-samba-4-en-linux)
-2. [Introducción al Escenario](#introducción-al-escenario)
-3. [Componentes Técnicos Fundamentales](#componentes-técnicos-fundamentales)
-   - [A. Samba 4 (El Orquestador / Active Directory Emulator)](#a-samba-4-el-orquestador--active-directory-emulator)
-   - [B. LDAP (Lightweight Directory Access Protocol) - RFC 4511](#b-ldap-lightweight-directory-access-protocol---rfc-4511)
-   - [C. Kerberos (Protocolo de Autenticación de Red) - RFC 4120](#c-kerberos-protocolo-de-autenticación-de-red---rfc-4120)
-   - [D. DNS (Domain Name System) - El Servicio Crítico](#d-dns-domain-name-system---el-servicio-crítico)
-4. [Resumen del Flujo de Inicio de Sesión (Login)](#resumen-del-flujo-de-inicio-de-sesión-login)
-5. [Implementación](#implementación)
-   - [Windows 10](#windows-10)
-   - [Ubuntu Desktop](#ubuntu-desktop)
-   - [Ubuntu Server](#ubuntu-server)
+1. [Objetivo](#1-objetivo)
+2. [Escenario de red](#2-escenario-de-red)
+3. [Configuración del cliente Windows 10](#3-configuración-del-cliente-windows-10)
+   - 3.1. [IP estática](#31-ip-estática)
+   - 3.2. [Permitir el ping en el cortafuegos](#32-permitir-el-ping-en-el-cortafuegos)
+4. [Configuración del cliente Ubuntu Desktop](#4-configuración-del-cliente-ubuntu-desktop)
+5. [Configuración del servidor Ubuntu Server](#5-configuración-del-servidor-ubuntu-server)
+6. [Comprobación de la conectividad](#6-comprobación-de-la-conectividad)
 
 ---
 
-## Implementación de Infraestructura de Dominio con Samba 4 en Linux
+## 1. Objetivo
 
-**Escenario:** Despliegue de un Controlador de Dominio (DC) en `Ubuntu Server` simulando un entorno `Microsoft Active Directory`.
+Antes de promocionar el servidor a controlador de dominio, las tres máquinas deben tener una **IP fija** en la red interna y deben poder comunicarse entre sí. Un controlador de dominio con una IP que cambia deja de ser localizable por los clientes, y sin conectividad básica no tiene sentido seguir con ningún otro paso.
 
----
-
-## Introducción al Escenario
-
-El objetivo es configurar el servidor Linux para que actúe como un **PDC (Primary Domain Controller)**. Esto permite la gestión centralizada de identidades (usuarios, grupos), políticas de seguridad y recursos compartidos para clientes heterogéneos (Windows y Linux) en una red interna. 
-
-Para lograr esto, se utiliza la suite de software **Samba 4**, que integra y orquesta tres protocolos estándar de la industria: `SMB`, `LDAP` y `Kerberos`.
-
-En este escenario proponemos el uso de tres máquinas en una red interna de `VirtualBox` que serán:
-
-- `Ubuntu Server`: `192.168.100.6/24`
-  - Adaptador en modo NAT que permite la salida a la red.
-  - Adaptador en red interna.
-- `Ubuntu Desktop`: `192.168.100.7/24`
-  - Adaptador en red interna.
-- `Windows 10`: `192.168.100.8/24`
-  - Adaptador en red interna.
+Los conceptos del dominio (Samba, LDAP, Kerberos y DNS) se explican en el [documento 00](./00_consideraciones.md).
 
 ---
 
-## Componentes Técnicos Fundamentales
+## 2. Escenario de red
 
-### A. Samba 4 (El Orquestador / Active Directory Emulator)
+Las tres máquinas virtuales están conectadas a una **red interna** de VirtualBox. Solo el servidor tiene, además, un adaptador **NAT** para salir a Internet:
 
-En versiones antiguas (`Samba 3`), el software se limitaba a servicios de ficheros e impresión (protocolo `NT4`). Sin embargo, **Samba 4** implementa la lógica necesaria para comportarse como un **Controlador de Dominio de Active Directory (AD DC)** de manera nativa.
+| Equipo | Sistema | Adaptadores en VirtualBox | IP en la red interna |
+|--------|---------|---------------------------|----------------------|
+| Servidor | Ubuntu Server | Adaptador 1: NAT · Adaptador 2: red interna | `192.168.100.6/24` |
+| Cliente Linux | Ubuntu Desktop | Adaptador 1: red interna | `192.168.100.7/24` |
+| Cliente Windows | Windows 10 | Adaptador 1: red interna | `192.168.100.8/24` |
 
-- **Función Técnica:** Provee el servicio `SMB` (Server Message Block) y `CIFS`. Expone los recursos compartidos administrativos obligatorios para un dominio, como son `SYSVOL` (para políticas de grupo - GPOs) y `NETLOGON` (para scripts de inicio de sesión).
-- **Rol en el servidor:** Actúa como el _frontend_ que interactúa con los clientes Windows, presentándose como un servidor Microsoft legítimo mediante llamadas `RPC` (Remote Procedure Call).
+```mermaid
+flowchart LR
+    INET(("Internet"))
+    subgraph SRV["Ubuntu Server"]
+        A1["enp0s3 · NAT<br>10.0.2.15 por DHCP"]
+        A2["enp0s8 · 192.168.100.6/24"]
+    end
+    UD["Ubuntu Desktop<br>enp0s3 · 192.168.100.7/24"]
+    W["Windows 10<br>Ethernet · 192.168.100.8/24"]
+    INET --- A1
+    A2 --- UD
+    A2 --- W
+```
 
-### B. LDAP (Lightweight Directory Access Protocol) - RFC 4511
-
-Es el protocolo utilizado para acceder y modificar la **Base de Datos del Directorio**.
-
-- **Definición:** Es una estructura de datos jerárquica (árbol) optimizada para operaciones de lectura intensivas.
-- **Función en el escenario:** Almacena los "objetos" del dominio. Cada usuario, computadora, impresora o grupo es un objeto dentro de esta base de datos.
-- Cada objeto tiene un **DN (Distinguished Name)**. Ejemplo: `CN=Juan,OU=Ventas,DC=empresa,DC=local`.
-- **Integración:** `Samba 4` incluye su propio servidor `LDAP` interno (basado en `LDB`) que ya viene con el esquema de datos de Microsoft pre-cargado, lo que permite que las herramientas de administración de Windows (`RSAT`) puedan leer y escribir en él directamente.
-
-### C. Kerberos (Protocolo de Autenticación de Red) - RFC 4120
-
-Es el protocolo de seguridad encargado de la **autenticación mutua** entre cliente y servidor mediante el uso de criptografía de clave simétrica y un sistema de confianza basado en tickets, lo que evita la transmisión de contraseñas en texto claro.
-
-- **Componentes:**
-  - **KDC (Key Distribution Center):** Reside en tu `Ubuntu Server`. Es la autoridad de confianza.
-  - **TGT (Ticket Granting Ticket):** El "documento maestro" de identidad que permite solicitar tickets de servicio.
-
-- **Flujo Técnico (Simplificado):**
-  1. El cliente (`Windows 10`) envía un _hash_ de su contraseña al `KDC` (`Ubuntu Server`).
-  2. Si es válido, el `KDC` devuelve un `TGT`.
-  3. El cliente guarda el `TGT` en memoria. Cuando el usuario quiere acceder a un recurso compartido, presenta el `TGT` para obtener un "Ticket de Servicio" específico, sin volver a enviar su contraseña por la red.
-
-### D. DNS (Domain Name System) - El Servicio Crítico
-
-- **Función:** Cuando un cliente Windows arranca, hace una consulta `DNS` preguntando por registros específicos (ej. `_ldap._tcp.dc._msdcs.tudominio.local`) para localizar qué IP tiene el Controlador de Dominio de la red.
-- **Samba:** Generalmente utiliza un servidor `DNS` interno o se integra con `BIND9` para gestionar estas zonas automáticamente y registrar dinámicamente a los clientes.
+> **Nota:** De momento, los clientes no tienen salida a Internet: solo están en la red interna. En el [documento 05](./05_snat_con_nftables_ubuntu_server.md) el servidor se convierte en su router.
 
 ---
 
-## Resumen del Flujo de Inicio de Sesión (Login)
+## 3. Configuración del cliente Windows 10
 
-Cuando el usuario intenta iniciar sesión en el cliente:
+**CLIENTE WINDOWS**
 
-1. **Resolución (DNS):** El cliente pregunta al `DNS`: "¿Quién es el controlador del dominio `instituto.local`?". `DNS` responde: `192.168.100.6`.
-2. **Autenticación (Kerberos):** El cliente contacta al puerto `88` del servidor. Envía credenciales cifradas. El `KDC` (`Samba`) verifica contra la base de datos y emite un `TGT`.
-3. **Autorización (LDAP):** El servidor verifica en la estructura `LDAP` si el usuario tiene permiso para loguearse en esa máquina específica o si su cuenta está activa.
-4. **Aplicación de Políticas (SMB):** El cliente descarga desde la carpeta compartida `SYSVOL` (vía puerto `445`) las Políticas de Grupo (GPO) para aplicar fondos de pantalla, restricciones de seguridad, etc.
+### 3.1. IP estática
 
----
+Desde un `cmd` se comprueba la configuración de red actual:
 
-## Implementación
-
-Vamos a configurar `Windows 10`, `Ubuntu Desktop` y `Ubuntu Server`.
-
-### Windows 10
-
-En un primer momento, desde un `cmd` podemos ejecutar lo siguiente para comprobar la configuración de red actual:
-
-```bash
+```bat
 C:\Users\usuario>ipconfig
 
 Configuración IP de Windows
@@ -113,13 +72,13 @@ Adaptador de Ethernet Ethernet:
    Puerta de enlace predeterminada . . . . . :
 ```
 
-Podemos ver cómo el sistema asigna una dirección APIPA (`169.254.x.x`) a la máquina al no encontrar un servidor DHCP. Lo que vamos a realizar en un primer momento es asignar de forma estática una IPv4 al equipo: `192.168.100.8/24`. Para hacer esta configuración podemos proceder del siguiente modo a través de la interfaz gráfica:
+La dirección `169.254.177.199` es una dirección **APIPA** (*Automatic Private IP Addressing*): Windows se la asigna a sí mismo cuando no encuentra ningún servidor DHCP. Se sustituye por la IP fija `192.168.100.8/24` desde las propiedades del adaptador (*Protocolo de Internet versión 4 (TCP/IPv4)* > *Usar la siguiente dirección IP*):
 
 ![01](./imagenes/01/01.png)
 
-Una vez aplicados los cambios, verificamos nuevamente la configuración IP:
+Una vez aplicados los cambios, se verifica de nuevo:
 
-```bash
+```bat
 C:\Users\usuario>ipconfig
 
 Configuración IP de Windows
@@ -134,7 +93,11 @@ Adaptador de Ethernet Ethernet:
    Puerta de enlace predeterminada . . . . . :
 ```
 
-Además, es importante tener en cuenta que es necesario configurar una regla de acceso para permitir conexiones `ping` (ICMP), por lo que tendremos que crear una nueva regla de entrada en el Firewall de Windows. A continuación se indican los pasos:
+> **Nota:** El servidor DNS de Windows se configura en el [documento 03](./03_unir_windows10_dominio.md), justo antes de unir el equipo al dominio, porque tiene que ser el propio controlador de dominio, que todavía no existe.
+
+### 3.2. Permitir el ping en el cortafuegos
+
+El cortafuegos de Windows bloquea por defecto los `ping` entrantes (mensajes ICMP *echo request*). Para poder comprobar la conectividad desde el servidor y desde el cliente Ubuntu, se crea una **regla de entrada** en el *Firewall de Windows Defender con seguridad avanzada*:
 
 ![02](./imagenes/01/02.png)
 ![03](./imagenes/01/03.png)
@@ -144,14 +107,24 @@ Además, es importante tener en cuenta que es necesario configurar una regla de 
 ![07](./imagenes/01/07.png)
 ![08](./imagenes/01/08.png)
 
-> **Importante:** Permitir peticiones `echo request` (Ping) en el Firewall es fundamental para realizar diagnósticos de red básicos entre el cliente y el servidor durante la fase de despliegue.
+La misma regla se puede crear desde PowerShell, ejecutado como administrador:
 
-### Ubuntu Desktop
+```powershell
+New-NetFirewallRule -DisplayName "Permitir ping ICMPv4" -Direction Inbound -Protocol ICMPv4 -IcmpType 8 -Action Allow
+```
 
-Realizamos una configuración estática del equipo desde una terminal, por lo que hacemos uso de `netplan` para configurar de forma persistente la IPv4: `192.168.100.7/24`. Editamos el archivo de configuración de red y aplicamos los cambios:
+> **Importante:** Permitir el `ping` es fundamental para diagnosticar la red entre el cliente y el servidor durante todo el despliegue.
+
+---
+
+## 4. Configuración del cliente Ubuntu Desktop
+
+**CLIENTE UBUNTU**
+
+La IP fija `192.168.100.7/24` se configura de forma persistente con **Netplan**, editando su fichero en `/etc/netplan/` y aplicando los cambios:
 
 ```bash
-root@ubuntu:/etc/netplan# cat 01-network-manager-all.yaml
+root@ubuntu:~# cat /etc/netplan/01-network-manager-all.yaml
 network:
   version: 2
   renderer: NetworkManager
@@ -161,17 +134,23 @@ network:
       dhcp4: no
       addresses:
         - 192.168.100.7/24
+root@ubuntu:~# chmod 600 /etc/netplan/01-network-manager-all.yaml
+root@ubuntu:~# netplan apply
+```
 
+| Opción | Descripción |
+|--------|-------------|
+| `renderer: NetworkManager` | En Ubuntu Desktop, por defecto, NetworkManager gestiona todas las interfaces |
+| `renderer: networkd` en `enp0s3` | Esta interfaz concreta la gestiona `systemd-networkd`, de modo que su configuración la fija el fichero y no se puede cambiar por error desde el entorno gráfico |
+| `dhcp4: no` | Desactiva el DHCP en la interfaz |
+| `addresses` | IP fija con su máscara en notación CIDR |
 
-root@ubuntu:/etc/netplan# netplan apply
+> **Nota:** Netplan avisa si su fichero lo pueden leer otros usuarios; por eso se le dan permisos `600`. Si en `/etc/netplan/` hay otro fichero que también configura `enp0s3`, Netplan combina los dos. Se explica en detalle en el apartado 2.1 del [documento 01](../01_ldap-slapd.md) de *Sistemas operativos en red*.
 
-root@ubuntu:/etc/netplan# ip -c a
-1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
-    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
-    inet 127.0.0.1/8 scope host lo
-       valid_lft forever preferred_lft forever
-    inet6 ::1/128 scope host noprefixroute
-       valid_lft forever preferred_lft forever
+Se comprueba la IP asignada:
+
+```bash
+root@ubuntu:~# ip -c a show enp0s3
 2: enp0s3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000
     link/ether 08:00:27:93:c8:a9 brd ff:ff:ff:ff:ff:ff
     inet 192.168.100.7/24 brd 192.168.100.255 scope global noprefixroute enp0s3
@@ -180,27 +159,13 @@ root@ubuntu:/etc/netplan# ip -c a
        valid_lft forever preferred_lft forever
 ```
 
-Llegados a este punto, comprobamos la conectividad hacia la máquina Windows (`192.168.100.8`):
+---
 
-```bash
-root@ubuntu:~# ping -c 4 192.168.100.8
-PING 192.168.100.8 (192.168.100.8) 56(84) bytes of data.
-64 bytes from 192.168.100.8: icmp_seq=1 ttl=128 time=2.17 ms
-64 bytes from 192.168.100.8: icmp_seq=2 ttl=128 time=1.50 ms
-64 bytes from 192.168.100.8: icmp_seq=3 ttl=128 time=0.876 ms
-64 bytes from 192.168.100.8: icmp_seq=4 ttl=128 time=2.05 ms
+## 5. Configuración del servidor Ubuntu Server
 
---- 192.168.100.8 ping statistics ---
-4 packets transmitted, 4 received, 0% packet loss, time 3008ms
-```
+**SERVIDOR**
 
-| Parámetro | Descripción |
-|-----------|-------------|
-| `-c 4`    | Limita la ejecución del comando ping a 4 paquetes enviados. |
-
-### Ubuntu Server
-
-Configuramos del mismo modo que en `Ubuntu Desktop` la IPv4 para la interfaz correspondiente. En este caso es importante notar que el servidor cuenta con dos interfaces, una gestionada por `dhcp` (para salida a internet) y otra estática (`192.168.100.6/24`) para la red interna:
+El servidor tiene **dos interfaces**: `enp0s3`, conectada al NAT de VirtualBox y configurada por DHCP para salir a Internet, y `enp0s8`, con la IP fija `192.168.100.6/24` en la red interna:
 
 ```bash
 root@ubuntuserver:~# cat /etc/netplan/50-cloud-init.yaml
@@ -212,8 +177,20 @@ network:
     enp0s8:
       addresses:
         - 192.168.100.6/24
-
+root@ubuntuserver:~# chmod 600 /etc/netplan/50-cloud-init.yaml
 root@ubuntuserver:~# netplan apply
+```
+
+| Interfaz | Configuración | Por qué |
+|----------|---------------|---------|
+| `enp0s3` | `dhcp4: true` | Recibe IP, puerta de enlace y DNS del NAT de VirtualBox. Es la única salida a Internet |
+| `enp0s8` | Solo `addresses` | La red interna no tiene puerta de enlace propia: si se pusiera una, el servidor intentaría salir a Internet por una red aislada |
+
+> **Advertencia:** El fichero `50-cloud-init.yaml` lo genera cloud-init. En algunas instalaciones se regenera al arrancar y se pierden los cambios. Para evitarlo, se desactiva la configuración de red de cloud-init con `echo 'network: {config: disabled}' > /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg`.
+
+Se comprueban las dos interfaces:
+
+```bash
 root@ubuntuserver:~# ip -c a
 1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
     link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
@@ -235,4 +212,38 @@ root@ubuntuserver:~# ip -c a
        valid_lft forever preferred_lft forever
 ```
 
-Llegados a este punto todas las máquinas pueden hacer ping entre sí, habiendo verificado una conectividad base en la capa de red que es imprescindible antes de promocionar el dominio.
+`enp0s3` tiene la IP `10.0.2.15`, que reparte el NAT de VirtualBox (por eso aparece `dynamic`), y `enp0s8` la IP fija `192.168.100.6`.
+
+---
+
+## 6. Comprobación de la conectividad
+
+Desde el cliente Ubuntu se hace `ping` al cliente Windows, que ya admite los `ping` entrantes:
+
+```bash
+root@ubuntu:~# ping -c 4 192.168.100.8
+PING 192.168.100.8 (192.168.100.8) 56(84) bytes of data.
+64 bytes from 192.168.100.8: icmp_seq=1 ttl=128 time=2.17 ms
+64 bytes from 192.168.100.8: icmp_seq=2 ttl=128 time=1.50 ms
+64 bytes from 192.168.100.8: icmp_seq=3 ttl=128 time=0.876 ms
+64 bytes from 192.168.100.8: icmp_seq=4 ttl=128 time=2.05 ms
+
+--- 192.168.100.8 ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3008ms
+```
+
+| Parámetro | Descripción |
+|-----------|-------------|
+| `-c 4` | Envía 4 paquetes y termina. Sin esta opción, `ping` no se detiene hasta pulsar `Ctrl+C` |
+
+> **Nota:** El valor `ttl=128` de las respuestas indica que contesta un equipo Windows, que envía sus paquetes con un TTL inicial de 128. Los equipos Linux usan 64.
+
+Hay que repetir la prueba entre todas las parejas de equipos:
+
+| Desde | Hacia | Orden |
+|-------|-------|-------|
+| Servidor | Ubuntu Desktop y Windows | `ping -c 2 192.168.100.7` y `ping -c 2 192.168.100.8` |
+| Ubuntu Desktop | Servidor y Windows | `ping -c 2 192.168.100.6` y `ping -c 2 192.168.100.8` |
+| Windows | Servidor y Ubuntu Desktop | `ping -n 2 192.168.100.6` y `ping -n 2 192.168.100.7` |
+
+Cuando todas las máquinas responden, la conectividad básica de red está comprobada, y se puede pasar a promocionar el servidor a controlador de dominio en el [documento 02](./02_promover_samba_AD.md).

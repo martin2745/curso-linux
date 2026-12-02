@@ -1,27 +1,28 @@
-# 10 Crear usuarios
+# Script de creación de usuarios
 
 ## Índice
 
-1. [Introducción](#introducción)
-2. [Estructura del fichero de entrada (`usuarios.csv`)](#estructura-del-fichero-de-entrada-usuarioscsv)
-3. [Script de Creación (`crear-samba-users.sh`)](#script-de-creación-crear-samba-userssh)
-4. [Script de Borrado (`borrar-samba-users.sh`)](#script-de-borrado-borrar-samba-userssh)
+1. [Objetivo](#1-objetivo)
+2. [Fichero de entrada: usuarios.csv](#2-fichero-de-entrada-usuarioscsv)
+3. [Script de creación: crear-samba-users.sh](#3-script-de-creación-crear-samba-userssh)
+4. [Script de borrado: borrar-samba-users.sh](#4-script-de-borrado-borrar-samba-userssh)
+5. [Posibles mejoras](#5-posibles-mejoras)
 
 ---
 
-## Introducción
+## 1. Objetivo
 
-En entornos de administración de sistemas educativos o corporativos, es ineficiente crear cientos de cuentas manualmente a través de interfaces gráficas. Un proceso de enorme interés es **automatizar la creación masiva de usuarios y grupos** a partir de un archivo estandarizado como un `.csv`.
+En un centro educativo o en una empresa es inviable crear cientos de cuentas a mano, una a una, desde las RSAT o con `samba-tool`. Lo habitual es **automatizar el alta masiva** de usuarios y grupos a partir de un fichero **CSV**, como el que se puede exportar de la aplicación de gestión del centro.
 
-A continuación, se adjuntan los correspondientes scripts de prueba en Bash y la estructura del archivo `usuarios.csv`. 
-
-> **Nota:** Estos scripts son una versión fundamental y son mejorables. Podrían escalarse fácilmente para incluir la creación automática de Unidades Organizativas (OUs) en `Samba`, configuración de atributos específicos (como perfiles móviles, caducidades de cuenta) o cualquier particularidad en función de la organización que estemos administrando.
+En este documento hay dos *scripts* de Bash: uno da de alta los usuarios del fichero y los añade a su grupo, y el otro hace el proceso inverso. Se ejecutan como `root` en el controlador de dominio.
 
 ---
 
-## Estructura del fichero de entrada (`usuarios.csv`)
+## 2. Fichero de entrada: usuarios.csv
 
-El fichero a procesar debe contener las cabeceras en la primera línea. Las columnas representan al usuario, su contraseña inicial, la ruta de la shell (para clientes Linux vinculados) y el grupo organizativo principal (ej. la clase o departamento).
+**SERVIDOR**
+
+La primera línea del fichero es la cabecera, y cada una de las siguientes describe un usuario, con los campos separados por comas:
 
 ```bash
 root@dc:~/scripts# cat usuarios.csv
@@ -33,139 +34,161 @@ ana.martinez,abc123.,/bin/bash,clase2
 carlos.sanchez,abc123.,/bin/bash,clase1
 ```
 
+| Campo | Descripción |
+|-------|-------------|
+| `usuario` | Nombre de inicio de sesión |
+| `password` | Contraseña inicial. Debe cumplir la política de contraseñas del dominio (documento 08, apartado 5) |
+| `shell` | Shell del usuario en los equipos Linux del dominio |
+| `grupo` | Grupo al que pertenece, por ejemplo su clase o su departamento |
+
+> **Importante:** Si el CSV se ha creado o editado en Windows, sus líneas terminan con `\r\n` en lugar de `\n`. Ese `\r` invisible quedaría pegado al último campo (el grupo se llamaría `clase1\r`), así que los *scripts* lo eliminan.
+
 ---
 
-## Script de Creación (`crear-samba-users.sh`)
+## 3. Script de creación: crear-samba-users.sh
 
-Este script lee cada registro del CSV. Primero comprueba y crea el grupo si no existe, y luego crea al usuario con su contraseña asignándolo posteriormente a dicho grupo.
+**SERVIDOR**
+
+Para cada línea del CSV, el *script* crea el grupo si todavía no existe, crea el usuario si no existe y lo añade a su grupo:
+
+```mermaid
+flowchart TB
+    A["Leer la siguiente línea<br>de usuarios.csv"] --> B{"¿Existe el grupo?"}
+    B -->|"No"| C["samba-tool group add"]
+    B -->|"Sí"| D{"¿Existe el usuario?"}
+    C --> D
+    D -->|"Sí"| E["Anotar en el registro<br>que ya existía"]
+    D -->|"No"| F["samba-tool user create"]
+    F --> G["samba-tool group addmembers"]
+    E --> H{"¿Quedan líneas?"}
+    G --> H
+    H -->|"Sí"| A
+    H -->|"No"| I["Fin"]
+```
 
 ```bash
 #!/bin/bash
 
 ## VARIABLES
 ARCHIVO='usuarios.csv'
-ARCHIVOTEMPORAL=$(mktemp)
 ARCHIVODELOG='samba_usuarios.log'
-FECHA=$(date)
 
 ## main()
-clear
-echo "--- Inicio del proceso: ${FECHA} ---" >> ${ARCHIVODELOG}
+echo "--- Inicio del proceso: $(date) ---" >> "$ARCHIVODELOG"
 
-# Saltamos la cabecera y guardamos el resto en un fichero temporal
-tail -n +2 $ARCHIVO > ${ARCHIVOTEMPORAL}
-
-while read LINEA
+# tail -n +2 salta la cabecera; tr -d '\r' quita los finales de línea de Windows
+tail -n +2 "$ARCHIVO" | tr -d '\r' | while IFS=',' read -r USUARIO PASSWORD SHELL_PATH GRUPO
 do
-  # Limpieza de caracteres de retorno de carro (vital por si el CSV fue creado en Windows)
-  LINEA=$(echo ${LINEA} | tr -d '\r')
+  # Se ignoran las líneas vacías
+  [ -z "$USUARIO" ] && continue
 
-  # Extracción de campos usando coma como delimitador
-  USUARIO=$(echo ${LINEA} | cut -d',' -f1)
-  PASSWORD=$(echo ${LINEA} | cut -d',' -f2)
-  SHELL_PATH=$(echo ${LINEA} | cut -d',' -f3)
-  GRUPO=$(echo ${LINEA} | cut -d',' -f4)
-
-  # 1. Gestión del GRUPO
-  # Buscamos si el grupo existe en la lista de grupos de Samba
-  samba-tool group list | grep -x ${GRUPO} >/dev/null 2>&1
-  if [ $? -ne 0 ]; then
-    echo "El grupo ${GRUPO} no existe. Creando..." >> ${ARCHIVODELOG}
-    samba-tool group add ${GRUPO} >> ${ARCHIVODELOG} 2>&1
+  # 1. GRUPO: se crea si no existe
+  if ! samba-tool group show "$GRUPO" > /dev/null 2>&1; then
+    echo "El grupo $GRUPO no existe. Creando..." >> "$ARCHIVODELOG"
+    samba-tool group add "$GRUPO" >> "$ARCHIVODELOG" 2>&1
   fi
 
-  # 2. Gestión del USUARIO
-  # Buscamos si el usuario existe en la lista de usuarios de Samba
-  samba-tool user list | grep -x ${USUARIO} >/dev/null 2>&1
-  if [ $? -ne 0 ]; then
-    # El usuario no existe, procedemos a crearlo
-    # Nota: El flag --login-shell requiere que el AD tenga soporte y configuración para RFC2307
-    samba-tool user create ${USUARIO} ${PASSWORD} --login-shell=${SHELL_PATH} >> ${ARCHIVODELOG} 2>&1
-
-    if [ $? -eq 0 ]; then
-        # Si se creó correctamente, lo añadimos como miembro de su grupo
-        samba-tool group addmembers ${GRUPO} ${USUARIO} >> ${ARCHIVODELOG} 2>&1
-        echo "[OK] Usuario ${USUARIO} creado y añadido a ${GRUPO}"
-    else
-        echo "[ERROR] Falló la creación de ${USUARIO}" >> ${ARCHIVODELOG}
-    fi
+  # 2. USUARIO: se crea si no existe y se añade a su grupo
+  if samba-tool user show "$USUARIO" > /dev/null 2>&1; then
+    echo "El usuario $USUARIO ya existe en el dominio" >> "$ARCHIVODELOG"
+  elif samba-tool user create "$USUARIO" "$PASSWORD" --login-shell="$SHELL_PATH" >> "$ARCHIVODELOG" 2>&1; then
+    samba-tool group addmembers "$GRUPO" "$USUARIO" >> "$ARCHIVODELOG" 2>&1
+    echo "[OK] Usuario $USUARIO creado y añadido a $GRUPO"
   else
-    echo "El usuario ${USUARIO} ya existe en el sistema AD" >> ${ARCHIVODELOG}
+    echo "[ERROR] Falló la creación de $USUARIO" | tee -a "$ARCHIVODELOG"
   fi
+done
 
-done < ${ARCHIVOTEMPORAL}
-
-# Limpieza del sistema
-rm -f ${ARCHIVOTEMPORAL}
-echo "Proceso finalizado. Revisa ${ARCHIVODELOG}"
+echo "Proceso finalizado. Revisa $ARCHIVODELOG"
 ```
 
-> **Recuerda:** El comando nativo para añadir un grupo en `samba-tool` es `samba-tool group add`.
+| Parte del *script* | Qué hace |
+|--------------------|----------|
+| `tail -n +2 "$ARCHIVO"` | Muestra el fichero a partir de la segunda línea, es decir, sin la cabecera |
+| `tr -d '\r'` | Borra los caracteres de retorno de carro de los ficheros creados en Windows |
+| `while IFS=',' read -r USUARIO PASSWORD SHELL_PATH GRUPO` | Lee cada línea y reparte sus campos en las cuatro variables, usando la coma como separador (`IFS`). `-r` evita que se interpreten las barras invertidas |
+| `samba-tool group show` y `samba-tool user show` | Muestran un grupo o un usuario. Si no existe, terminan con error, y así se sabe si hay que crearlo |
+| `samba-tool user create USUARIO PASSWORD` | Crea el usuario con esa contraseña inicial |
+| `--login-shell` | Guarda la shell del usuario en sus atributos Unix. Requiere que el dominio se aprovisionara con `--use-rfc2307` (documento 02, apartado 5.1) |
+| `>> "$ARCHIVODELOG" 2>&1` | Envía la salida y los errores de cada orden al fichero de registro, para no llenar la pantalla |
+| `tee -a` | Muestra el mensaje en pantalla y además lo añade al registro |
+
+> **Nota:** Todas las variables van entre comillas (`"$USUARIO"`). Sin ellas, un valor con espacios se partiría en varias palabras, y un campo vacío desaparecería de la orden, que recibiría sus argumentos desplazados.
+
+> **Advertencia:** Al pasar la contraseña como argumento de `samba-tool user create`, cualquier usuario del servidor puede verla en la lista de procesos (`ps`) mientras se ejecuta la orden. En un dominio real es mejor crear los usuarios con `--random-password` y entregar después las contraseñas por otra vía, o forzar el cambio en el primer inicio de sesión con `--must-change-at-next-login`.
 
 ---
 
-## Script de Borrado (`borrar-samba-users.sh`)
+## 4. Script de borrado: borrar-samba-users.sh
 
-Este script realiza el proceso inverso (depuración o limpieza). Borra a los usuarios indicados en el archivo CSV y, opcionalmente, intenta borrar los grupos.
+**SERVIDOR**
+
+El *script* de borrado hace el proceso inverso: borra los usuarios del CSV y, después, los grupos que hayan quedado vacíos.
+
+> **Importante:** En Active Directory, borrar un grupo **no comprueba si tiene miembros**: `samba-tool group delete` lo borra igualmente, y sus miembros simplemente dejan de pertenecer a él. Por eso el *script* borra primero todos los usuarios y, solo al final, cada grupo, y únicamente si ya no tiene ningún miembro. Así no se borra un grupo del que aún forman parte usuarios que no estaban en el CSV.
 
 ```bash
 #!/bin/bash
 
 ## VARIABLES
 ARCHIVO='usuarios.csv'
-ARCHIVOTEMPORAL=$(mktemp)
 ARCHIVODELOG='borrado_usuarios.log'
-FECHA=$(date)
+GRUPOS=$(mktemp)
 
 ## main()
-clear
-echo "--- Inicio del proceso de borrado: ${FECHA} ---" >> ${ARCHIVODELOG}
+echo "--- Inicio del proceso de borrado: $(date) ---" >> "$ARCHIVODELOG"
 
-# Saltamos la cabecera y guardamos en el fichero temporal
-tail -n +2 $ARCHIVO > ${ARCHIVOTEMPORAL}
-
-while read LINEA
+# 1. USUARIOS: se borran y se anotan sus grupos
+tail -n +2 "$ARCHIVO" | tr -d '\r' | while IFS=',' read -r USUARIO PASSWORD SHELL_PATH GRUPO
 do
-  # Limpieza de caracteres de retorno de carro
-  LINEA=$(echo ${LINEA} | tr -d '\r')
+  [ -z "$USUARIO" ] && continue
+  echo "$GRUPO" >> "$GRUPOS"
 
-  # Extracción de campos (solo precisamos usuario y grupo para borrar)
-  USUARIO=$(echo ${LINEA} | cut -d',' -f1)
-  GRUPO=$(echo ${LINEA} | cut -d',' -f4)
-
-  # 1. Gestión del USUARIO (Borrado)
-  samba-tool user list | grep -x ${USUARIO} >/dev/null 2>&1
-  if [ $? -eq 0 ]; then
-    samba-tool user delete ${USUARIO} >> ${ARCHIVODELOG} 2>&1
-    if [ $? -eq 0 ]; then
-        echo "[OK] Usuario ${USUARIO} eliminado correctamente."
+  if samba-tool user show "$USUARIO" > /dev/null 2>&1; then
+    if samba-tool user delete "$USUARIO" >> "$ARCHIVODELOG" 2>&1; then
+      echo "[OK] Usuario $USUARIO eliminado correctamente."
     else
-        echo "[ERROR] Falló el borrado del usuario ${USUARIO}." >> ${ARCHIVODELOG}
+      echo "[ERROR] Falló el borrado del usuario $USUARIO." | tee -a "$ARCHIVODELOG"
     fi
   else
-    echo "El usuario ${USUARIO} no existe en el sistema, no se puede borrar." >> ${ARCHIVODELOG}
+    echo "El usuario $USUARIO no existe en el dominio." >> "$ARCHIVODELOG"
   fi
+done
 
-  # 2. Gestión del GRUPO (Borrado)
-  # Intentamos borrar el grupo solo si existe en Samba
-  samba-tool group list | grep -x ${GRUPO} >/dev/null 2>&1
-  if [ $? -eq 0 ]; then
-    # Intentamos eliminar el grupo. Fallará automáticamente si todavía contiene miembros (seguridad de Samba).
-    samba-tool group delete ${GRUPO} >> ${ARCHIVODELOG} 2>&1
-    if [ $? -eq 0 ]; then
-        echo "[OK] Grupo ${GRUPO} eliminado (ya había quedado vacío)." >> ${ARCHIVODELOG}
-    else
-        # No mostramos el error por pantalla para no ensuciar la salida de consola, 
-        # ya que es el comportamiento normal y esperado si quedan usuarios vinculados a ese grupo. Se registra en el log.
-        echo "[INFO] No se eliminó el grupo ${GRUPO} (probablemente todavía tenga miembros asociados)." >> ${ARCHIVODELOG}
-    fi
+# 2. GRUPOS: se borran solo los que han quedado vacíos
+sort -u "$GRUPOS" | while read -r GRUPO
+do
+  samba-tool group show "$GRUPO" > /dev/null 2>&1 || continue
+
+  if [ -z "$(samba-tool group listmembers "$GRUPO" 2>/dev/null)" ]; then
+    samba-tool group delete "$GRUPO" >> "$ARCHIVODELOG" 2>&1
+    echo "[OK] Grupo $GRUPO eliminado (había quedado vacío)."
+  else
+    echo "[INFO] El grupo $GRUPO conserva miembros: no se elimina." >> "$ARCHIVODELOG"
   fi
+done
 
-done < ${ARCHIVOTEMPORAL}
-
-# Limpieza del sistema
-rm -f ${ARCHIVOTEMPORAL}
-echo "Proceso de borrado finalizado. Revisa ${ARCHIVODELOG}"
+rm -f "$GRUPOS"
+echo "Proceso de borrado finalizado. Revisa $ARCHIVODELOG"
 ```
 
-> **Importante:** Por seguridad, `samba-tool group delete` se denegará de forma nativa si el grupo todavía posee miembros dentro de Active Directory, lo cual previene dejar a usuarios sin su grupo primario o con permisos huérfanos.
+| Parte del *script* | Qué hace |
+|--------------------|----------|
+| `GRUPOS=$(mktemp)` | Crea un fichero temporal donde se van anotando los grupos de los usuarios borrados |
+| `sort -u "$GRUPOS"` | Ordena la lista y quita los repetidos, para revisar cada grupo una sola vez |
+| `samba-tool group listmembers` | Muestra los miembros del grupo. Si la salida está vacía (`-z`), el grupo ya no tiene miembros y se puede borrar |
+| `rm -f "$GRUPOS"` | Borra el fichero temporal al terminar |
+
+---
+
+## 5. Posibles mejoras
+
+Los dos *scripts* son una base que se puede ampliar según las necesidades de cada organización:
+
+| Mejora | Cómo |
+|--------|------|
+| Crear los usuarios en una unidad organizativa por grupo | `samba-tool ou add` para crear la OU, y la opción `--userou` de `samba-tool user create` |
+| Obligar a cambiar la contraseña en el primer inicio de sesión | `--must-change-at-next-login` en `samba-tool user create` |
+| Datos personales | Opciones como `--given-name`, `--surname` o `--mail-address`, con columnas nuevas en el CSV |
+| Caducidad de las cuentas del alumnado | `samba-tool user setexpiry usuario --days=N` al final del curso |
+| Homes en el servidor para los perfiles móviles | Crear la carpeta de cada usuario con sus permisos, como en el [documento 03](../03_perfiles_moviles.md) de *Sistemas operativos en red* |

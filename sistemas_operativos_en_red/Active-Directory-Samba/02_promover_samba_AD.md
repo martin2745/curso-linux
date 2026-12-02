@@ -1,21 +1,52 @@
-# 02 Promover Samba a AD
+# Instalación y promoción a controlador de dominio
 
 ## Índice
 
-1. [Configuración previa del servidor](#configuración-previa-del-servidor)
-2. [Instalación de Samba](#instalación-de-samba)
-3. [Configuración de Samba como AD](#configuración-de-samba-como-ad)
-4. [Configurar la sincronización de tiempo](#configurar-la-sincronización-de-tiempo)
-5. [Verificar Samba como AD](#verificar-samba-como-ad)
-6. [Comandos principales de Samba para la gestión de usuarios, equipos y grupos](#comandos-principales-de-samba-para-la-gestión-de-usuarios-equipos-y-grupos)
+1. [Objetivo y pasos](#1-objetivo-y-pasos)
+2. [Preparación del servidor](#2-preparación-del-servidor)
+   - 2.1. [Nombre del equipo](#21-nombre-del-equipo)
+   - 2.2. [Fichero /etc/hosts](#22-fichero-etchosts)
+   - 2.3. [Resolución DNS del propio servidor](#23-resolución-dns-del-propio-servidor)
+3. [Instalación de paquetes](#3-instalación-de-paquetes)
+4. [Servicios de Samba](#4-servicios-de-samba)
+5. [Aprovisionamiento del dominio](#5-aprovisionamiento-del-dominio)
+   - 5.1. [samba-tool domain provision](#51-samba-tool-domain-provision)
+   - 5.2. [Configuración de Kerberos y arranque](#52-configuración-de-kerberos-y-arranque)
+6. [Sincronización horaria con chrony](#6-sincronización-horaria-con-chrony)
+7. [Verificación del controlador de dominio](#7-verificación-del-controlador-de-dominio)
+   - 7.1. [Registros DNS](#71-registros-dns)
+   - 7.2. [Recursos compartidos](#72-recursos-compartidos)
+   - 7.3. [Autenticación con Kerberos](#73-autenticación-con-kerberos)
+   - 7.4. [Configuración y nivel funcional](#74-configuración-y-nivel-funcional)
+8. [Primer usuario del dominio](#8-primer-usuario-del-dominio)
 
 ---
 
-## Configuración previa del servidor
+## 1. Objetivo y pasos
 
-Vamos a realizar las configuraciones necesarias en nuestro `Ubuntu Server` para promover este a controlador de dominio y para poder en un futuro integrar equipos en el dominio.
+En este documento el `Ubuntu Server` se convierte en el **controlador de dominio** de `instituto.local`. A este proceso se le llama **promocionar** el servidor o **aprovisionar** el dominio.
 
-Primero de todo vamos a cambiar el nombre de host (`hostname`) del servidor para que sea representativo del rol que va a tomar.
+```mermaid
+flowchart TB
+    A["1. Preparar el servidor<br>nombre, /etc/hosts y DNS"] --> B["2. Instalar Samba, Kerberos y chrony"]
+    B --> C["3. Desactivar smbd, nmbd y winbind<br>y activar samba-ad-dc"]
+    C --> D["4. Aprovisionar el dominio<br>samba-tool domain provision"]
+    D --> E["5. Copiar krb5.conf y arrancar samba-ad-dc"]
+    E --> F["6. Configurar chrony como servidor de hora"]
+    F --> G["7. Verificar DNS, Kerberos y recursos"]
+```
+
+Todos los pasos se hacen en el servidor.
+
+---
+
+## 2. Preparación del servidor
+
+**SERVIDOR**
+
+### 2.1. Nombre del equipo
+
+Se cambia el nombre del servidor por uno que represente su función, `dc` (*domain controller*):
 
 ```bash
 root@ubuntuserver:~# hostnamectl set-hostname dc
@@ -25,15 +56,17 @@ dc
 
 | Parámetro | Descripción |
 |-----------|-------------|
-| `set-hostname` | Asigna de manera persistente el nombre de host indicado a la máquina. |
+| `set-hostname` | Asigna de forma persistente el nombre indicado al equipo |
 
-A continuación, modificamos el fichero de hosts local para establecer las resoluciones estáticas:
+> **Nota:** El prompt sigue mostrando `ubuntuserver` hasta que se abre una nueva sesión. A partir del apartado 5 aparece ya como `root@dc`.
+
+### 2.2. Fichero /etc/hosts
+
+El nombre completo del servidor (*FQDN*, *Fully Qualified Domain Name*), `dc.instituto.local`, debe resolverse a su **IP real** en la red interna, y no a una dirección de *loopback*. Se edita `/etc/hosts`:
 
 ```bash
 root@ubuntuserver:~# cat /etc/hosts
 127.0.0.1 localhost
-127.0.1.1 ubuntuserver
-
 192.168.100.6 dc.instituto.local dc
 
 # The following lines are desirable for IPv6 capable hosts
@@ -44,18 +77,16 @@ ff02::1 ip6-allnodes
 ff02::2 ip6-allrouters
 ```
 
-> **Importante:** La línea `192.168.100.6 dc.instituto.local dc` es crucial, ya que asocia la dirección IP de la máquina tanto con el nombre de dominio cualificado (FQDN) como con su nombre corto.
+| Línea | Para qué sirve |
+|-------|----------------|
+| `192.168.100.6 dc.instituto.local dc` | Asocia la IP de la red interna con el nombre completo y con el nombre corto del servidor |
+| `127.0.1.1 ubuntuserver` (eliminada) | El instalador de Ubuntu añade esta línea con el nombre antiguo. Se borra: si se cambiara por `dc`, el nombre del controlador de dominio se resolvería a `127.0.1.1`, y Samba necesita que se resuelva a su IP real |
 
-Verificamos el `FQDN` (Fully Qualified Domain Name), que es el nombre "largo" y absoluto de la máquina en una red.
+Se comprueba el FQDN y que el servidor resuelve su propio nombre:
 
 ```bash
 root@ubuntuserver:~# hostname -f
 dc.instituto.local
-```
-
-Seguidamente, verificamos si el equipo es capaz de resolver su propia IP haciendo ping tanto por nombre corto como por FQDN:
-
-```bash
 root@ubuntuserver:~# ping -c 3 dc
 PING dc.instituto.local (192.168.100.6) 56(84) bytes of data.
 64 bytes from dc.instituto.local (192.168.100.6): icmp_seq=1 ttl=64 time=0.036 ms
@@ -65,20 +96,13 @@ PING dc.instituto.local (192.168.100.6) 56(84) bytes of data.
 --- dc.instituto.local ping statistics ---
 3 packets transmitted, 3 received, 0% packet loss, time 2046ms
 rtt min/avg/max/mdev = 0.036/0.040/0.048/0.005 ms
-root@ubuntuserver:~# ping -c 3 dc.instituto.local
-PING dc.instituto.local (192.168.100.6) 56(84) bytes of data.
-64 bytes from dc.instituto.local (192.168.100.6): icmp_seq=1 ttl=64 time=0.036 ms
-64 bytes from dc.instituto.local (192.168.100.6): icmp_seq=2 ttl=64 time=0.027 ms
-64 bytes from dc.instituto.local (192.168.100.6): icmp_seq=3 ttl=64 time=0.046 ms
-
---- dc.instituto.local ping statistics ---
-3 packets transmitted, 3 received, 0% packet loss, time 2085ms
-rtt min/avg/max/mdev = 0.027/0.036/0.046/0.007 ms
 ```
 
-> **Recuerda:** Un ping local exitoso confirma que el archivo `/etc/hosts` está correctamente estructurado.
+> **Recuerda:** El `ping` a `dc` responde desde `dc.instituto.local (192.168.100.6)`: el nombre corto se ha traducido al nombre completo y a la IP de la red interna, que es justo lo que necesita Samba.
 
-Debemos desactivar el servicio `systemd-resolved` ya que `Samba` necesita actuar como servidor `DNS` principal y utilizar el puerto `53`. El servicio `systemd-resolved` viene instalado por defecto ocupando ese puerto; si no lo apagas, Samba no podrá arrancar por un "conflicto de puerto".
+### 2.3. Resolución DNS del propio servidor
+
+Samba incluye su propio **servidor DNS**, que escucha en el puerto **53**. En Ubuntu, ese puerto lo ocupa `systemd-resolved`, el resolvedor local, así que hay que desactivarlo; si no, Samba no podrá arrancar su DNS:
 
 ```bash
 root@ubuntuserver:~# systemctl disable --now systemd-resolved
@@ -88,30 +112,29 @@ Removed "/etc/systemd/system/sysinit.target.wants/systemd-resolved.service".
 
 | Parámetro | Descripción |
 |-----------|-------------|
-| `--now`   | Detiene el servicio inmediatamente además de deshabilitarlo en el inicio del sistema. |
+| `disable` | Impide que el servicio arranque al iniciar el sistema |
+| `--now` | Además, lo detiene en este momento |
 
-Eliminamos el enlace simbólico preexistente al archivo `/etc/resolv.conf`.
+En Ubuntu, `/etc/resolv.conf` es un enlace simbólico a un fichero de `systemd-resolved`. Se elimina el enlace y se crea un fichero normal:
 
 ```bash
 root@ubuntuserver:~# unlink /etc/resolv.conf
-```
-
-Creamos de nuevo el archivo `/etc/resolv.conf` como un fichero estático, ya que será aquí donde el servidor intentará resolver las direcciones del dominio.
-
-Añadimos las siguientes líneas:
-
-- `nameserver 192.168.100.6`: En tu contexto Samba, esta IP debe ser la dirección IP estática de tu propio servidor. Es fundamental que apunte a sí mismo porque es el único que conoce los detalles internos del dominio (como dónde está el usuario Administrador, Kerberos, etc.).
-- `nameserver 8.8.8.8`: Servidor DNS de Google, que actuará como el servidor secundario o de respaldo para peticiones externas.
-- `search instituto.local`: Define el Dominio de búsqueda predeterminado y nos permite usar "nombres cortos", por lo que al hacer ping a `pc-local` el sistema buscará `pc-local.instituto.local`.
-
-```bash
+root@ubuntuserver:~# nano /etc/resolv.conf
 root@ubuntuserver:~# cat /etc/resolv.conf
 nameserver 192.168.100.6
 nameserver 8.8.8.8
 search instituto.local
 ```
 
-Hacemos inmutable al archivo `/etc/resolv.conf` para que el sistema o el gestor de red no pueda sobreescribirlo automáticamente.
+| Línea | Para qué sirve |
+|-------|----------------|
+| `nameserver 192.168.100.6` | El servidor se pregunta a sí mismo: su DNS será el único que conozca los registros del dominio |
+| `nameserver 8.8.8.8` | DNS externo de reserva. Es necesario durante la instalación, porque el DNS de Samba todavía no existe y `apt` tiene que resolver los nombres de los repositorios |
+| `search instituto.local` | Dominio que se añade a los nombres cortos: `ping pc1` busca `pc1.instituto.local` |
+
+> **Nota:** Una vez aprovisionado el dominio, la línea `nameserver 8.8.8.8` ya no hace falta, porque el DNS de Samba reenvía a `8.8.8.8` lo que no conoce (el *forwarder* del apartado 5). Se puede quitar para que las consultas del dominio nunca acaben, por error, en un DNS externo que no lo conoce.
+
+Para que ningún servicio sobrescriba el fichero, se le aplica el atributo **inmutable**:
 
 ```bash
 root@ubuntuserver:~# chattr +i /etc/resolv.conf
@@ -119,103 +142,132 @@ root@ubuntuserver:~# chattr +i /etc/resolv.conf
 
 | Parámetro | Descripción |
 |-----------|-------------|
-| `+i`      | Aplica el atributo inmutable al archivo, impidiendo que sea borrado, renombrado o modificado. |
+| `+i` | Atributo inmutable: el fichero no se puede modificar, borrar ni renombrar, ni siquiera como `root`, hasta que se quite con `chattr -i` (documento 28 de los apuntes de Linux) |
 
 ---
 
-## Instalación de Samba
+## 3. Instalación de paquetes
 
-Primero de todo, debemos actualizar el índice de paquetes e instalar `Samba` con todos los módulos y dependencias necesarias para soportar Active Directory:
+**SERVIDOR**
+
+Se actualiza la lista de paquetes y se instala Samba con todo lo necesario para Active Directory:
 
 ```bash
+root@ubuntuserver:~# apt update
 root@ubuntuserver:~# apt install -y acl attr samba samba-dsdb-modules samba-vfs-modules smbclient winbind libpam-winbind libnss-winbind libpam-krb5 krb5-config krb5-user dnsutils chrony net-tools
 ```
 
-En las pantallas interactivas sucesivas durante la instalación, el sistema nos pedirá indicar cuál va a ser el dominio, quién va a ser el servidor Kerberos y el servidor administrativo.
+| Paquete | Para qué sirve |
+|---------|----------------|
+| `acl` y `attr` | Herramientas para las ACL y los atributos extendidos, donde Samba guarda los permisos de Windows |
+| `samba`, `samba-dsdb-modules` y `samba-vfs-modules` | Samba y los módulos de la base de datos del directorio y del sistema de ficheros que necesita un controlador de dominio |
+| `smbclient` | Cliente SMB de línea de órdenes, para comprobar los recursos |
+| `winbind`, `libpam-winbind` y `libnss-winbind` | Integración de los usuarios del dominio con el sistema Linux (documento 08) |
+| `libpam-krb5`, `krb5-config` y `krb5-user` | Kerberos en el sistema: configuración y órdenes como `kinit` y `klist` |
+| `dnsutils` | Órdenes de consulta DNS como `host` y `dig` |
+| `chrony` | Servidor de hora NTP (apartado 6) |
+| `net-tools` | Órdenes de red clásicas como `netstat` |
 
-- **INSTITUTO.LOCAL**: El Reino (Realm). Es el nombre de tu dominio, pero escrito en mayúsculas (convención estricta de Kerberos).
-- **dc.instituto.local** (1ª vez): El Servidor Kerberos. Es la máquina encargada de verificar las contraseñas cuando un usuario intenta iniciar sesión ("¿Es esta contraseña correcta?").
-- **dc.instituto.local** (2ª vez): El Servidor Administrativo. Es la máquina encargada de gestionar la base de datos de usuarios, por ejemplo, cuando cambias una contraseña o creas un usuario nuevo.
+Durante la instalación, `krb5-config` hace tres preguntas sobre Kerberos:
 
-Tras la instalación interactiva se habrán rellenado estos datos, que podríamos resumir de la siguiente manera:
+| Pregunta | Respuesta | Significado |
+|----------|-----------|-------------|
+| Reino (*realm*) predeterminado | `INSTITUTO.LOCAL` | Nombre del dominio para Kerberos, siempre en **mayúsculas** |
+| Servidores Kerberos del reino | `dc.instituto.local` | Equipo que comprueba las contraseñas (el KDC) |
+| Servidor administrativo del reino | `dc.instituto.local` | Equipo que gestiona las cuentas, por ejemplo al cambiar una contraseña |
 
-```bash
-INSTITUTO.LOCAL
-dc.instituto.local
-dc.instituto.local
-```
+> **Nota:** Es normal que algunos servicios de Samba fallen al arrancar durante la instalación: todavía no existe el dominio.
 
-> **Nota:** Es normal que algunos servicios fallen al arrancar durante la instalación porque aún no hemos aprovisionado el dominio.
+---
 
-Debemos detener y deshabilitar los servicios que el servidor de Active Directory de `Samba` no requiere como demonios independientes (`smbd`, `nmbd` y `winbind`). La razón principal es un cambio de roles. Ubuntu, por defecto, arranca Samba pensando que va a ser un simple "servidor de carpetas" (File Server), pero tú lo quieres convertir en un "Controlador de Dominio" (Domain Controller).
+## 4. Servicios de Samba
 
-Los servicios que vamos a deshabilitar son los siguientes:
+**SERVIDOR**
 
-- `smbd` (Server Message Block Daemon): Se encarga de compartir archivos, carpetas e impresoras. Responde cuando alguien intenta abrir `\\servidor\carpeta`. Escucha en el puerto `445` (TCP).
-- `nmbd` (NetBIOS Name Service Daemon): Se encarga de que tu servidor aparezca en el "Entorno de red" de Windows mediante el protocolo antiguo NetBIOS. Escucha en los puertos `137`, `138` (UDP) y `139` (TCP).
-- `winbind`: Permite que los usuarios de Windows sean entendidos por el sistema Linux traduciendo un usuario de Windows (SID) a un usuario de Linux (UID/GID).
+Ubuntu instala Samba pensando que va a ser un **servidor de ficheros**, y arranca tres servicios independientes:
 
-Cuando configuramos Samba como Controlador de Dominio, no utilizamos esos tres servicios por separado. En su lugar, utilizamos un único servicio especial llamado `samba-ad-dc` (o simplemente el binario `samba`) que integra todas las funcionalidades.
+| Servicio | Función | Puertos |
+|----------|---------|---------|
+| `smbd` | Comparte carpetas e impresoras | TCP 445 y 139 |
+| `nmbd` | Anuncia el servidor en la red con NetBIOS | UDP 137 y 138 |
+| `winbind` | Traduce los usuarios de Windows (SID) a usuarios de Linux (UID y GID) | No escucha en la red |
+
+Un controlador de dominio no usa esos tres servicios por separado, sino un único servicio, **`samba-ad-dc`**, que integra todas las funciones y lanza internamente sus propios procesos `smbd` y `winbindd`. Si los servicios independientes siguieran activos, chocarían con él. Se detienen y se deshabilitan:
 
 ```bash
 root@ubuntuserver:~# systemctl disable --now smbd nmbd winbind
 ```
 
-El servidor solo necesita `samba-ad-dc` para funcionar como Active Directory. En primer lugar tenemos que desenmascararlo para poder usarlo ya que por defecto, en instalaciones de Samba estándar, este servicio viene enmascarado por seguridad. Posteriormente lo habilitamos para que arranque con el sistema.
+El servicio `samba-ad-dc` viene **enmascarado** en una instalación estándar, para que no arranque por error en un servidor que no es controlador de dominio. Se desenmascara y se habilita para que arranque con el sistema:
 
 ```bash
 root@ubuntuserver:~# systemctl unmask samba-ad-dc
 root@ubuntuserver:~# systemctl enable samba-ad-dc
 ```
 
+| Orden | Descripción |
+|-------|-------------|
+| `unmask` | Quita el enmascaramiento: un servicio enmascarado no se puede arrancar de ninguna forma |
+| `enable` | Lo habilita para que arranque al iniciar el sistema. Todavía no se arranca, porque falta crear el dominio |
+
 ---
 
-## Configuración de Samba como AD
+## 5. Aprovisionamiento del dominio
 
-Debemos crear una copia de seguridad del archivo `/etc/samba/smb.conf` por si necesitamos revertir la configuración.
+**SERVIDOR**
+
+### 5.1. samba-tool domain provision
+
+La orden de aprovisionamiento genera su propio `smb.conf`, así que primero se aparta el que trae Ubuntu:
 
 ```bash
-mv /etc/samba/smb.conf /etc/samba/smb.conf.orig
+root@dc:~# mv /etc/samba/smb.conf /etc/samba/smb.conf.orig
 ```
 
-Ejecutamos el comando `samba-tool` para comenzar a aprovisionar el dominio Samba Active Directory, lo que generará una base de datos nueva y los ficheros de configuración necesarios.
+`samba-tool domain provision` crea la base de datos del directorio, el DNS del dominio, la configuración de Kerberos y el nuevo `smb.conf`:
 
 ```bash
-root@ubuntuserver:~# samba-tool domain provision
+root@dc:~# samba-tool domain provision --use-rfc2307 --option="interfaces=lo enp0s8" --option="bind interfaces only=yes"
 Realm [INSTITUTO.LOCAL]:
 Domain [INSTITUTO]:
 Server Role (dc, member, standalone) [dc]:
 DNS backend (SAMBA_INTERNAL, BIND9_FLATFILE, BIND9_DLZ, NONE) [SAMBA_INTERNAL]:
 DNS forwarder IP address (write 'none' to disable forwarding) [192.168.100.6]:  8.8.8.8
-Administrator password: abc123.
-Retype password: abc123.
+Administrator password:
+Retype password:
 ...
 ```
 
-> **Advertencia:** La contraseña del administrador debe cumplir con requisitos de complejidad (letras, números y caracteres especiales).
+| Pregunta | Respuesta | Significado |
+|----------|-----------|-------------|
+| `Realm` | `INSTITUTO.LOCAL` (por defecto) | Reino de Kerberos. Lo deduce del nombre completo del servidor |
+| `Domain` | `INSTITUTO` (por defecto) | Nombre NetBIOS del dominio, el que se usa en `INSTITUTO\usuario` |
+| `Server Role` | `dc` (por defecto) | El servidor será controlador de dominio |
+| `DNS backend` | `SAMBA_INTERNAL` (por defecto) | Se usa el DNS interno de Samba, sin instalar BIND9 |
+| `DNS forwarder` | `8.8.8.8` | DNS al que se reenvían las consultas que no son del dominio. La propuesta por defecto es la primera línea de `resolv.conf`, el propio servidor, y no sirve: se reenviaría las consultas a sí mismo |
+| `Administrator password` | `abc123.` (no se ve al escribirla) | Contraseña del usuario `Administrator` del dominio |
 
-Samba habrá generado una configuración propia para Kerberos. Debemos crear una copia de seguridad de la configuración predeterminada de Kerberos en el sistema.
+| Opción de la orden | Para qué sirve |
+|--------------------|----------------|
+| `--use-rfc2307` | Activa en el directorio los atributos Unix (UID, GID, shell...). Los usa el *script* de altas del [documento 10](./10_crear_usuarios.md) |
+| `--option="interfaces=lo enp0s8"` y `--option="bind interfaces only=yes"` | Samba escucha y se registra en el DNS **solo** por la red interna. Sin ellas, registra también la IP del adaptador NAT (`10.0.2.15`), y los clientes pueden recibirla como dirección del controlador de dominio, que desde la red interna no es accesible |
+
+> **Advertencia:** La contraseña del administrador debe cumplir la política de complejidad de Active Directory: al menos 7 caracteres y tres de estos cuatro tipos: minúsculas, mayúsculas, números y símbolos. `abc123.` la cumple (minúsculas, números y un símbolo).
+
+### 5.2. Configuración de Kerberos y arranque
+
+El aprovisionamiento ha generado una configuración de Kerberos adaptada al dominio en `/var/lib/samba/private/krb5.conf`. Se guarda la del sistema y se sustituye por ella:
 
 ```bash
-root@ubuntuserver:~# mv /etc/krb5.conf /etc/krb5.conf.orig
+root@dc:~# mv /etc/krb5.conf /etc/krb5.conf.orig
+root@dc:~# cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
 ```
 
-Reemplazamos con el archivo recién generado `/var/lib/samba/private/krb5.conf`.
+Ya se puede arrancar el controlador de dominio y comprobar su estado:
 
 ```bash
-root@ubuntuserver:~# cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
-```
-
-Ahora podemos iniciar el servicio principal de Samba Active Directory, `samba-ad-dc`.
-
-```bash
-root@ubuntuserver:~# systemctl start samba-ad-dc
-```
-
-Comprobamos que el servicio esté ejecutándose correctamente y sin errores.
-
-```bash
-root@ubuntuserver:~# systemctl status samba-ad-dc
+root@dc:~# systemctl start samba-ad-dc
+root@dc:~# systemctl status samba-ad-dc
 ● samba-ad-dc.service - Samba AD Daemon
      Loaded: loaded (/usr/lib/systemd/system/samba-ad-dc.service; enabled; preset: enabled)
      Active: active (running) since Fri 2026-01-09 10:14:54 UTC; 5min ago
@@ -228,85 +280,105 @@ root@ubuntuserver:~# systemctl status samba-ad-dc
 
 ---
 
-## Configurar la sincronización de tiempo
+## 6. Sincronización horaria con chrony
 
-Samba Active Directory depende estrictamente del protocolo Kerberos, y el protocolo Kerberos requiere que los tiempos del servidor AD y de las estaciones de trabajo estén sincronizados (con una tolerancia máxima de 5 minutos de diferencia). Para garantizar una sincronización de tiempo adecuada, configuraremos el servicio `chrony` como un servidor de Protocolo de Tiempo de Red (NTP) compatible con Samba.
+**SERVIDOR**
 
-> **Nota:** Los beneficios de la sincronización de tiempo de AD incluyen la prevención de ataques de repetición (Replay Attacks) y la resolución de conflictos de replicación de AD entre varios controladores.
+Kerberos exige que los relojes del servidor y de los clientes no difieran en más de **5 minutos**; si no, rechaza la autenticación. Para garantizarlo, el controlador de dominio actúa como **servidor de hora** (NTP) de la red con `chrony`.
 
-Cambiamos el permiso y la propiedad predeterminados del directorio `/var/lib/samba/ntp_signd/`. El usuario/grupo `_chrony` debe tener permiso de lectura en el directorio `ntp_signd` para poder firmar las respuestas NTP con las claves criptográficas de Kerberos.
+> **Nota:** La sincronización horaria impide además los ataques de repetición (*replay attacks*), en los que alguien reenvía un ticket capturado: un ticket fuera de plazo se rechaza.
+
+Los clientes Windows del dominio solo aceptan la hora si el servidor **firma** sus respuestas NTP con la clave del dominio. La firma la hace Samba, a través de un *socket* en `/var/lib/samba/ntp_signd/`, y `chrony` (que funciona con el usuario `_chrony`) necesita permiso para usarlo:
 
 ```bash
-root@ubuntuserver:~# chown root:_chrony /var/lib/samba/ntp_signd/
-root@ubuntuserver:~# chmod 750 /var/lib/samba/ntp_signd/
+root@dc:~# chown root:_chrony /var/lib/samba/ntp_signd/
+root@dc:~# chmod 750 /var/lib/samba/ntp_signd/
 ```
 
-Modificamos el archivo de configuración `/etc/chrony/chrony.conf` para habilitar el servidor NTP de chrony y apuntar a la ubicación del socket NTP a `/var/lib/samba/ntp_signd`.
+Se añade la configuración del servidor de hora al final de `/etc/chrony/chrony.conf`:
 
 ```bash
-nano /etc/chrony/chrony.conf
-```
-
-Añadimos al final del archivo la siguiente configuración:
-
-- `bindcmdaddress 192.168.100.6`: Restringe la escucha de comandos administrativos de control únicamente a la interfaz con la IP de tu servidor.
-- `allow 192.168.100.0/24`: Autoriza a los ordenadores de esa red local a conectarse a este servidor para pedir y sincronizar la hora.
-- `ntpsigndsocket /var/lib/samba/ntp_signd`: Indica la ruta para comunicarse con Samba y firmar digitalmente los paquetes de hora, requisito obligatorio para clientes Windows unidos al dominio.
-
-```bash
-root@ubuntuserver:~# tail -4 /etc/chrony/chrony.conf
+root@dc:~# nano /etc/chrony/chrony.conf
+root@dc:~# tail -4 /etc/chrony/chrony.conf
 # Configuración para NTP del AD
 bindcmdaddress 192.168.100.6
 allow 192.168.100.0/24
 ntpsigndsocket /var/lib/samba/ntp_signd
 ```
 
-Reiniciamos y verificamos el servicio `chronyd` en el servidor Samba AD.
+| Directiva | Descripción |
+|-----------|-------------|
+| `allow 192.168.100.0/24` | Permite que los equipos de la red interna pidan la hora a este servidor. Sin ella, `chrony` solo sincroniza su propio reloj |
+| `ntpsigndsocket /var/lib/samba/ntp_signd` | Ruta del *socket* de Samba que firma las respuestas NTP, imprescindible para los clientes Windows del dominio |
+| `bindcmdaddress 192.168.100.6` | Dirección en la que `chronyd` atiende las órdenes de administración de `chronyc`. Por defecto solo escucha en `localhost`; no es necesaria para servir la hora y puede omitirse |
+
+Se reinicia el servicio y se comprueba su estado:
 
 ```bash
-root@ubuntuserver:~# systemctl restart chronyd
-root@ubuntuserver:~# systemctl status chronyd
+root@dc:~# systemctl restart chrony
+root@dc:~# systemctl status chrony
 ```
 
 ---
 
-## Verificar Samba como AD
+## 7. Verificación del controlador de dominio
 
-Para comprobar que el servidor de dominio interno está resolviendo correctamente los registros de DNS de nuestro dominio, verificamos los nombres de dominio con `host`:
+**SERVIDOR**
+
+### 7.1. Registros DNS
+
+El DNS de Samba debe resolver el dominio y el nombre del servidor a la IP de la red interna:
 
 ```bash
-root@ubuntuserver:~# host -t A instituto.local
+root@dc:~# host -t A instituto.local
 instituto.local has address 192.168.100.6
-instituto.local has address 10.0.2.15
-
-root@ubuntuserver:~# host -t A dc.instituto.local
+root@dc:~# host -t A dc.instituto.local
 dc.instituto.local has address 192.168.100.6
-dc.instituto.local has address 10.0.2.15
 ```
 
-Verificamos que los registros especiales de servicio (`SRV`) para Kerberos y LDAP apunten correctamente al FQDN de nuestro servidor Samba Active Directory. Estos registros son críticos para que los clientes encuentren los servicios.
+> **Importante:** Si el dominio se aprovisionó sin las opciones `interfaces` y `bind interfaces only`, aparece también la dirección `10.0.2.15`, la del adaptador NAT. Hay que eliminarla del DNS y añadir esas dos líneas a la sección `[global]` de `/etc/samba/smb.conf`, para que Samba no la vuelva a registrar al reiniciarse:
+>
+> ```bash
+> root@dc:~# samba-tool dns delete 127.0.0.1 instituto.local dc A 10.0.2.15 -U administrator
+> root@dc:~# samba-tool dns delete 127.0.0.1 instituto.local @ A 10.0.2.15 -U administrator
+> ```
+>
+> ```ini
+> [global]
+>         interfaces = lo enp0s8
+>         bind interfaces only = yes
+> ```
+
+Los **registros SRV** son los que usan los clientes para encontrar los servicios del dominio. Deben apuntar al nombre del servidor:
 
 ```bash
-root@ubuntuserver:~# host -t SRV _kerberos._udp.instituto.local
+root@dc:~# host -t SRV _kerberos._udp.instituto.local
 _kerberos._udp.instituto.local has SRV record 0 100 88 dc.instituto.local.
-```
-
-```bash
-root@ubuntuserver:~# host -t SRV _ldap._tcp.instituto.local
+root@dc:~# host -t SRV _ldap._tcp.instituto.local
 _ldap._tcp.instituto.local has SRV record 0 100 389 dc.instituto.local.
 ```
 
-> **Importante:** Si estos registros no se resuelven correctamente, los clientes no podrán iniciar sesión en el dominio.
+| Campo del registro SRV | Valor | Significado |
+|------------------------|-------|-------------|
+| Prioridad | `0` | Si hubiera varios servidores, se prefiere el de menor prioridad |
+| Peso | `100` | Reparto de carga entre servidores con la misma prioridad |
+| Puerto | `88` (Kerberos) y `389` (LDAP) | Puerto del servicio |
+| Destino | `dc.instituto.local.` | Equipo que ofrece el servicio |
 
-Verificamos los recursos compartidos predeterminados disponibles en Samba Active Directory mediante `smbclient`.
+> **Importante:** Si estos registros no se resuelven, los clientes no podrán unirse al dominio ni iniciar sesión.
 
-Tenemos los siguientes recursos y sus funciones principales:
-- `sysvol`: Guarda las Políticas de Grupo (GPO) del dominio.
-- `netlogon`: Guarda los Scripts que se ejecutan al iniciar sesión.
-- `IPC$`: Es la conexión invisible e interprocesos necesaria para administrar el servidor.
+### 7.2. Recursos compartidos
+
+Un controlador de dominio ofrece siempre dos recursos compartidos:
+
+| Recurso | Contenido |
+|---------|-----------|
+| `sysvol` | Las directivas de grupo (GPO) del dominio |
+| `netlogon` | Los *scripts* que se ejecutan al iniciar sesión |
+| `IPC$` | Recurso oculto para la comunicación entre procesos que usan las herramientas de administración |
 
 ```bash
-root@ubuntuserver:~# smbclient -L localhost -N
+root@dc:~# smbclient -L localhost -N
 Anonymous login successful
 
         Sharename       Type      Comment
@@ -319,21 +391,18 @@ SMB1 disabled -- no workgroup available
 
 | Parámetro | Descripción |
 |-----------|-------------|
-| `-L`      | Muestra la lista de servicios y recursos compartidos en el servidor especificado. |
-| `-N`      | Realiza un inicio de sesión anónimo, sin solicitar contraseña. |
+| `-L` | Lista los recursos compartidos del servidor indicado |
+| `-N` | Conexión anónima, sin contraseña |
 
-Comprobamos la autenticación en el servidor de Kerberos logueándonos como administrador de usuarios para crear y cachear un ticket de Kerberos:
+### 7.3. Autenticación con Kerberos
+
+Se pide un ticket TGT para el administrador del dominio, lo que comprueba que el KDC funciona:
 
 ```bash
-root@ubuntuserver:~# kinit administrator@INSTITUTO.LOCAL
+root@dc:~# kinit administrator@INSTITUTO.LOCAL
 Password for administrator@INSTITUTO.LOCAL:
 Warning: Your password will expire in 41 days on vie 20 feb 2026 10:08:27
-```
-
-A continuación verificamos que el ticket se ha otorgado con éxito visualizando el caché de tickets:
-
-```bash
-root@ubuntuserver:~# klist
+root@dc:~# klist
 Ticket cache: FILE:/tmp/krb5cc_0
 Default principal: administrator@INSTITUTO.LOCAL
 
@@ -342,25 +411,30 @@ Valid starting     Expires            Service principal
         renew until 10/01/26 10:57:03
 ```
 
-Aprovechando el ticket generado, podemos intentar iniciar sesión en el servidor a través de `smb` al recurso `netlogon`:
+| Orden | Descripción |
+|-------|-------------|
+| `kinit usuario@REINO` | Se autentica ante el KDC y guarda el TGT en la caché de tickets |
+| `klist` | Muestra los tickets de la caché. El servicio `krbtgt/INSTITUTO.LOCAL` corresponde al TGT |
+
+> **Nota:** El aviso de caducidad aparece porque la política de contraseñas del dominio obliga a cambiarlas cada 42 días (documento 08).
+
+Con la contraseña del administrador se accede también al recurso `netlogon` por SMB:
 
 ```bash
-root@ubuntuserver:~# smbclient //localhost/netlogon -U 'administrator'
+root@dc:~# smbclient //localhost/netlogon -U 'administrator'
 Password for [INSTITUTO\administrator]:
 Try "help" to get a list of possible commands.
 smb: \> exit
 ```
 
-> **Nota:** Si en un futuro queremos cambiar la contraseña del usuario Administrador podemos hacerlo con la herramienta `samba-tool`.
+> **Nota:** La contraseña del administrador se puede cambiar en cualquier momento con `samba-tool user setpassword administrator`.
+
+### 7.4. Configuración y nivel funcional
+
+`testparm` muestra la configuración que ha generado el aprovisionamiento:
 
 ```bash
-$ samba-tool user setpassword administrator
-```
-
-Verificamos la integridad de la configuración final de Samba volcando los parámetros con `testparm`:
-
-```bash
-root@ubuntuserver:~# testparm
+root@dc:~# testparm
 Load smb config files from /etc/samba/smb.conf
 Loaded services file OK.
 Weak crypto is allowed by GnuTLS (e.g. NTLM as a compatibility fallback)
@@ -371,11 +445,14 @@ Press enter to see a dump of your service definitions
 
 # Global parameters
 [global]
+        bind interfaces only = Yes
         dns forwarder = 8.8.8.8
+        interfaces = lo enp0s8
         passdb backend = samba_dsdb
         realm = INSTITUTO.LOCAL
         server role = active directory domain controller
         workgroup = INSTITUTO
+        idmap_ldb:use rfc2307 = yes
         rpc_server:tcpip = no
         ...
         vfs objects = dfs_samba4 acl_xattr
@@ -391,10 +468,18 @@ Press enter to see a dump of your service definitions
         read only = No
 ```
 
-Verificamos el nivel funcional del dominio de Active Directory simulado por Samba:
+| Línea | Significado |
+|-------|-------------|
+| `Server role: ROLE_ACTIVE_DIRECTORY_DC` | El servidor funciona como controlador de dominio |
+| `server role = active directory domain controller` | El rol, tal como queda escrito en `smb.conf` |
+| `passdb backend = samba_dsdb` | Las cuentas se guardan en la base de datos del directorio |
+| `idmap_ldb:use rfc2307 = yes` | Efecto de `--use-rfc2307`: se usan los atributos Unix del directorio |
+| `vfs objects = dfs_samba4 acl_xattr` | Módulos que guardan los permisos de Windows en atributos extendidos del sistema de ficheros |
+
+Por último, se comprueba el **nivel funcional** del dominio, que indica a qué versión de Windows Server equivale:
 
 ```bash
-root@ubuntuserver:~# samba-tool domain level show
+root@dc:~# samba-tool domain level show
 Domain and forest function level for domain 'DC=instituto,DC=local'
 
 Forest function level: (Windows) 2008 R2
@@ -404,22 +489,17 @@ Lowest function level of a DC: (Windows) 2008 R2
 
 ---
 
-## Comandos principales de Samba para la gestión de usuarios, equipos y grupos
+## 8. Primer usuario del dominio
 
-Las herramientas de `samba-tool` nos permiten interactuar y gestionar los objetos de Active Directory por línea de comandos.
+**SERVIDOR**
 
-**Crear un usuario SAMBA AD:**
+Para probar los clientes en los documentos siguientes hace falta un usuario del dominio. Se crea `alumno` con `samba-tool`:
 
 ```bash
 root@dc:~# samba-tool user create alumno
-New Password: abc123.
-Retype Password: abc123.
+New Password:
+Retype Password:
 User 'alumno' added successfully
-```
-
-**Listar usuarios SAMBA AD:**
-
-```bash
 root@dc:~# samba-tool user list
 alumno
 Guest
@@ -427,57 +507,11 @@ Administrator
 krbtgt
 ```
 
-**Eliminar un usuario:**
+| Usuario | Qué es |
+|---------|--------|
+| `alumno` | El usuario que se acaba de crear |
+| `Administrator` | Administrador del dominio, creado en el aprovisionamiento |
+| `Guest` | Cuenta de invitado, deshabilitada por defecto |
+| `krbtgt` | Cuenta interna de Kerberos, con cuya clave se cifran los TGT. No se usa para iniciar sesión |
 
-```bash
-$ samba-tool user delete <nombre_del_usuario>
-```
-
-**Crear un equipo en SAMBA AD:**
-
-```bash
-sudo samba-tool computer create <nombre_del_equipo>
-```
-
-**Listar equipos SAMBA AD:**
-
-```bash
-root@dc:~# samba-tool computer list
-DC$
-```
-
-**Eliminar equipo SAMBA AD:**
-
-```bash
-$ samba-tool computer delete <nombre_del_equipo>
-```
-
-**Crear un grupo de seguridad:**
-
-```bash
-$ samba-tool group add <nombre_del_grupo>
-```
-
-**Listar todos los grupos:**
-
-```bash
-$ samba-tool group list
-```
-
-**Listar miembros de un grupo específico:**
-
-```bash
-$ samba-tool group listmembers 'Domain Admins'
-```
-
-**Agregar un miembro a un grupo existente:**
-
-```bash
-$ samba-tool group addmembers <nombre_del_grupo> <nombre_del_usuario>
-```
-
-**Eliminar un miembro de un grupo:**
-
-```bash
-$ samba-tool group removemembers <nombre_del_grupo> <nombre_del_usuario>
-```
+El resto de órdenes de administración de usuarios, grupos y equipos con `samba-tool` se explica en el [documento 08](./08_administrar_servidor_samba.md).

@@ -1,127 +1,178 @@
-# 09 Recurso compartido
+# Carpetas compartidas y permisos
 
 ## Índice
 
-1. [Introducción](#introducción)
-2. [Configuración en el servidor Samba](#configuración-en-el-servidor-samba)
-3. [Configuración con las RSAT (Windows)](#configuración-con-las-rsat-windows)
-4. [Configuración en Ubuntu Desktop](#configuración-en-ubuntu-desktop)
+1. [Objetivo](#1-objetivo)
+2. [Creación del recurso en el servidor](#2-creación-del-recurso-en-el-servidor)
+3. [Permisos desde Windows con las RSAT](#3-permisos-desde-windows-con-las-rsat)
+4. [Asignación de la unidad de red por GPO](#4-asignación-de-la-unidad-de-red-por-gpo)
+5. [Acceso desde Ubuntu Desktop](#5-acceso-desde-ubuntu-desktop)
+   - 5.1. [Paquetes necesarios](#51-paquetes-necesarios)
+   - 5.2. [Acceso con smbclient](#52-acceso-con-smbclient)
+   - 5.3. [Acceso desde el explorador de archivos](#53-acceso-desde-el-explorador-de-archivos)
+   - 5.4. [Montaje permanente en /etc/fstab](#54-montaje-permanente-en-etcfstab)
 
 ---
 
-## Introducción
+## 1. Objetivo
 
-En este punto vamos a realizar los pasos necesarios para crear, gestionar y acceder a un recurso compartido en nuestro directorio activo en el servidor `Samba 4` que funciona como Controlador de Dominio de Active Directory (AD). Desde la creación del directorio compartido hasta la configuración de permisos y el acceso desde clientes Windows y Linux, cada paso se presenta de manera clara y concisa para facilitar el proceso.
+En este documento se crea en el controlador de dominio una carpeta compartida, `recursos`, para los usuarios del dominio. Se asignan sus permisos desde Windows, se hace que los clientes Windows la vean automáticamente como la unidad `R:` mediante una directiva de grupo, y se accede a ella desde el cliente Ubuntu.
 
-En entornos empresariales donde se utiliza `Samba 4` como Controlador de Dominio, configurar y administrar recursos compartidos es fundamental para facilitar el acceso centralizado a archivos y carpetas en la red. Vamos a detallar los pasos para:
+```mermaid
+flowchart LR
+    subgraph DC["dc · Samba AD DC"]
+        R["Recurso [recursos]<br>carpeta /recursos"]
+    end
+    subgraph W["w101 · Windows 10"]
+        GPO["Directiva de grupo<br>asigna la unidad R:"]
+    end
+    subgraph U["ud101 · Ubuntu Desktop"]
+        M["smbclient, explorador<br>o montaje en /mnt/recursos"]
+    end
+    GPO -->|"SMB: \\dc\recursos"| R
+    M -->|"SMB: //dc/recursos"| R
+```
 
-- Crear un directorio compartido en el servidor `Samba 4 AD DC`.
-- Configurar el recurso compartido en el archivo de configuración `smb.conf`.
-- Administrar permisos de acceso mediante Listas de Control de Acceso (ACLs) desde el Explorador de archivos de Windows y la Administración de equipos (usando RSAT).
-- Asignar el recurso compartido mediante Políticas de Grupo (GPO) para su montaje automático como unidad de red en clientes Windows.
-- Acceder al recurso compartido desde clientes Linux, instalando los paquetes necesarios y configurando puntos de montaje persistentes.
+> **Recuerda:** El acceso a un recurso compartido pasa por **dos capas de permisos**: los del recurso compartido en Samba y los del sistema de ficheros del servidor (las ACL). Siempre manda la más restrictiva. La relación entre las dos capas se explica en detalle en el [documento 05](../05_samba.md) de *Sistemas operativos en red*.
 
 ---
 
-## Configuración en el servidor Samba
+## 2. Creación del recurso en el servidor
 
-1. Creamos el recurso compartido (la carpeta física en el servidor) y le otorgamos permisos base estándar.
+**SERVIDOR**
+
+Se crea la carpeta que se va a compartir, con permisos de lectura y entrada para todos:
 
 ```bash
 root@dc:~# mkdir /recursos
-root@dc:~# chmod -R 755 /recursos/
+root@dc:~# chmod 755 /recursos/
 root@dc:~# ls -ld /recursos/
 drwxr-xr-x 2 root root 4096 ene 23 09:06 /recursos/
 ```
 
-2. A continuación, vamos a establecer al usuario `root` como propietario y al grupo `domain users` (usuarios del dominio) como el grupo principal de la carpeta.
+Se le asigna como grupo propietario el de todos los usuarios del dominio, `domain users`:
 
 ```bash
-root@dc:~# chown -R root:"domain users" /recursos/
+root@dc:~# chown root:"domain users" /recursos/
 root@dc:~# ls -ld /recursos/
 drwxr-xr-x 2 root users 4096 ene 23 09:06 /recursos/
 ```
 
-3. Indicamos en el archivo de configuración del servidor (`/etc/samba/smb.conf`) cuál va a ser el recurso compartido, añadiendo el bloque al final del archivo, y reiniciamos el servicio `Samba` para aplicar los cambios.
+> **Nota:** El grupo aparece como `users` y no como `domain users`. En el controlador de dominio, Samba hace corresponder el grupo `Domain Users` del dominio con el grupo `users` de Linux (GID `100`), como se vio en el apartado 6.5 del [documento 08](./08_administrar_servidor_samba.md). Es el mismo grupo.
+
+Se declara el recurso compartido al final de `/etc/samba/smb.conf`:
 
 ```bash
-root@dc:~# tail -3  /etc/samba/smb.conf
+root@dc:~# tail -3 /etc/samba/smb.conf
 [recursos]
         path = /recursos
         read only = no
 ```
 
+| Directiva | Descripción |
+|-----------|-------------|
+| `[recursos]` | Nombre del recurso. Se accede a él como `\\dc\recursos` |
+| `path = /recursos` | Carpeta del servidor que se comparte |
+| `read only = no` | El recurso admite escritura. Quién puede escribir realmente lo deciden los permisos de la carpeta |
+
+Se reinicia el servicio para que publique el nuevo recurso:
+
 ```bash
-root@dc:~# systemctl restart samba-ad-dc.service
+root@dc:~# systemctl restart samba-ad-dc
 ```
+
+> **Nota:** En un controlador de dominio, los permisos de las carpetas compartidas se gestionan con **ACL de Windows**, que Samba guarda en atributos extendidos del sistema de ficheros (`vfs objects = acl_xattr`, documento 02). Por eso se asignan desde Windows, como se ve en el apartado siguiente, y no con `chmod`.
 
 ---
 
-## Configuración con las RSAT (Windows)
+## 3. Permisos desde Windows con las RSAT
 
-1. Llegados a este punto, si accedemos al servidor desde un equipo Windows mediante su ruta de red (`\\dc` o `\\192.168.100.1`), podremos visualizar la carpeta de recursos compartidos.
+**CLIENTE WINDOWS**
+
+Desde un equipo Windows del dominio, al abrir la ruta del servidor (`\\dc` o `\\192.168.100.1`) en el Explorador de archivos, aparece el recurso compartido:
 
 ![01](./imagenes/09/01.png)
 ![02](./imagenes/09/02.png)
 
-Además, si hemos iniciado sesión con el usuario `Administrator` o un administrador de dominio, podemos modificar los permisos de seguridad (ACLs NTFS) gráficamente. El objetivo será configurar que:
-- Los usuarios base (`domain users`) tengan permisos de lectura y ejecución en la carpeta recursos, subcarpetas y archivos.
-- Los administradores del dominio (`domain admins`) tengan control total sobre ella.
+Con la sesión iniciada como `Administrator`, o con otro administrador del dominio, se modifican sus permisos desde la pestaña *Seguridad* de sus propiedades. El objetivo es:
+
+| Grupo | Permiso |
+|-------|---------|
+| `Domain Users` | Lectura y ejecución, en la carpeta, sus subcarpetas y sus archivos |
+| `Domain Admins` | Control total |
 
 ![03](./imagenes/09/03.png)
 ![04](./imagenes/09/04.png)
 ![05](./imagenes/09/05.png)
 ![06](./imagenes/09/06.png)
 
-> **Nota:** También podemos administrar estos recursos compartidos de manera centralizada desde la consola **Administración de equipos** conectándonos remotamente al servidor `Samba`.
+Los recursos compartidos del servidor también se pueden gestionar desde la consola **Administración de equipos**, conectándose remotamente al servidor:
 
 ![07](./imagenes/09/07.png)
 ![08](./imagenes/09/08.png)
 ![09](./imagenes/09/09.png)
 ![10](./imagenes/09/10.png)
 
-2. Vamos a crear una Política de Grupo (GPO) que permita que los equipos Windows del dominio, al iniciar sesión, se conecten y mapeen automáticamente este recurso compartido como una unidad de red local. 
+---
 
-Para demostrar su funcionalidad, hemos creado dentro de la carpeta un fichero de prueba llamado `EXAMEN.txt`.
+## 4. Asignación de la unidad de red por GPO
 
-Abrimos el **Administrador de directivas de grupo** (GPMC) y creamos un nuevo objeto:
+**CLIENTE WINDOWS**
+
+Para que los equipos Windows del dominio conecten automáticamente el recurso como una **unidad de red** al iniciar sesión, se crea una **directiva de grupo** (GPO) con la consola de *Administración de directivas de grupo* de las RSAT ([documento 06](./06_rsat_administrar_servidor_samba.md)). Para comprobarlo después, se ha creado dentro de la carpeta un fichero de prueba, `EXAMEN.txt`.
+
+Se crea un nuevo objeto de directiva de grupo:
 
 ![11](./imagenes/09/11.png)
 
-Navegamos a *Configuración de usuario > Preferencias > Configuración de Windows > Asignaciones de unidades*. Creamos una nueva asignación con las siguientes características:
-- **Acción:** Crear o Actualizar.
-- **Ubicación:** `\\dc\recursos`
-- **Etiqueta:** `RECURSOS`
-- **Letra de unidad:** `R:`
+En *Configuración de usuario* > *Preferencias* > *Configuración de Windows* > *Asignaciones de unidades*, se crea una asignación nueva:
+
+| Campo | Valor |
+|-------|-------|
+| Acción | Crear o Actualizar |
+| Ubicación | `\\dc\recursos` |
+| Etiqueta | `RECURSOS` |
+| Letra de unidad | `R:` |
 
 ![12](./imagenes/09/12.png)
 
-Para forzar la aplicación de la nueva política inmediatamente en el cliente sin tener que reiniciar, ejecutamos `gpupdate /force` desde la consola.
+Para que el cliente aplique la directiva en el momento, sin esperar al siguiente inicio de sesión, se ejecuta en él:
 
-```cmd
+```bat
 C:\> gpupdate /force
 Actualizando directiva...
 La actualización de la directiva de usuario se completó correctamente.
 ```
 
+| Orden | Descripción |
+|-------|-------------|
+| `gpupdate` | Descarga y aplica las directivas de grupo del dominio |
+| `/force` | Vuelve a aplicar todas, también las que no han cambiado |
+
+La unidad `R:` aparece en el Explorador de archivos, con el fichero `EXAMEN.txt`:
+
 ![13](./imagenes/09/13.png)
 
 ---
 
-## Configuración en Ubuntu Desktop
+## 5. Acceso desde Ubuntu Desktop
 
-1. Instalamos las herramientas necesarias en el cliente Linux para interactuar y montar recursos compartidos por SMB/CIFS.
+**CLIENTE UBUNTU**
 
-- `smbclient`: Es una herramienta que nos permite conectarnos a servidores SMB desde la línea de comandos de forma interactiva (similar a un cliente FTP).
-- `cifs-utils`: Es el paquete fundamental que proporciona soporte a nivel del sistema de archivos, permitiendo que un recurso de red SMB se pueda montar y tratar como si fuera una carpeta local.
+### 5.1. Paquetes necesarios
 
 ```bash
 root@ud101:~# apt update && apt install -y smbclient cifs-utils
 ```
 
-2. **Conexión por línea de comandos interactiva:**
+| Paquete | Para qué sirve |
+|---------|----------------|
+| `smbclient` | Cliente SMB de línea de órdenes, interactivo, parecido a un cliente FTP |
+| `cifs-utils` | Permite montar un recurso SMB en el sistema de ficheros, como si fuera una carpeta local |
 
-Listamos los recursos ofrecidos por el servidor de dominio omitiendo la contraseña (usuario anónimo/porcentaje):
+### 5.2. Acceso con smbclient
+
+Se listan los recursos del servidor sin usuario ni contraseña:
 
 ```bash
 root@ud101:~# smbclient -L dc.instituto.local -U%
@@ -135,7 +186,12 @@ root@ud101:~# smbclient -L dc.instituto.local -U%
 SMB1 disabled -- no workgroup available
 ```
 
-Nos conectamos interactivamente al recurso `recursos` empleando un usuario del dominio:
+| Parámetro | Descripción |
+|-----------|-------------|
+| `-L servidor` | Lista los recursos compartidos del servidor |
+| `-U%` | Usuario vacío y contraseña vacía (lo que va antes y después del `%`): conexión anónima |
+
+Se conecta al recurso con un usuario del dominio y se descarga el fichero de prueba:
 
 ```bash
 root@ud101:~# smbclient //dc/recursos -U administrator
@@ -150,66 +206,63 @@ smb: \> ls
 smb: \> get EXAMEN.txt
 getting file \EXAMEN.txt of size 29 as EXAMEN.txt (0,5 KiloBytes/sec) (average 0,3 KiloBytes/sec)
 smb: \> exit
-```
-
-Verificamos el archivo descargado localmente:
-
-```bash
-root@ud101:~# ls
-EXAMEN.txt
-
 root@ud101:~# cat EXAMEN.txt
 Aprendiendo sobre Dominios :)
 ```
 
-3. **Proceso de forma gráfica:**
+### 5.3. Acceso desde el explorador de archivos
 
-Es muy interesante que, de cara a los usuarios finales, la carpeta de recursos esté integrada de forma gráfica en el sistema (Files / Nautilus). Para ello, desde el navegador de archivos nos dirigimos a "+ Otras ubicaciones" y conectamos al servidor usando el protocolo SMB: `smb://dc.instituto.local/recursos`.
+Para los usuarios, lo más cómodo es acceder desde el explorador de archivos (*Archivos*). En *Otras ubicaciones* se conecta al servidor con la dirección `smb://dc.instituto.local/recursos`:
 
 ![14](./imagenes/09/14.png)
 ![15](./imagenes/09/15.png)
 ![16](./imagenes/09/16.png)
 
-4. **Configuración para montaje persistente en Linux:**
+### 5.4. Montaje permanente en /etc/fstab
 
-Si queremos que el recurso compartido esté permanentemente accesible en el sistema de archivos Linux sin depender de la GUI y tras reinicios, debemos editar el archivo `/etc/fstab`.
+Para que el recurso esté siempre disponible en el sistema de ficheros, sin depender del entorno gráfico y también después de reiniciar, se monta desde `/etc/fstab`.
 
-- Crear el directorio de montaje (donde residirán los archivos de la red):
+Se crea el punto de montaje:
 
 ```bash
-root@ud101:~$ mkdir -p /mnt/recursos
+root@ud101:~# mkdir -p /mnt/recursos
 ```
 
-- Crear el archivo de credenciales de forma segura para no escribir las contraseñas en texto plano en el fichero `/etc/fstab` (el cual es legible por todos los usuarios).
+`/etc/fstab` lo puede leer cualquier usuario, así que las credenciales no se escriben en él, sino en un fichero aparte que solo puede leer `root`:
 
 ```bash
-root@ud101:~$ nano /etc/samba/.smbcredentials
-root@ud101:~$ cat /etc/samba/.smbcredentials
+root@ud101:~# nano /etc/samba/.smbcredentials
+root@ud101:~# cat /etc/samba/.smbcredentials
 username=administrator
 password=abc123.
 domain=INSTITUTO
+root@ud101:~# chmod 600 /etc/samba/.smbcredentials
 ```
 
-- Protegemos estrictamente el archivo de credenciales (solo `root` puede leer/escribir):
+> **Advertencia:** En el ejemplo se usa el administrador del dominio por sencillez, pero en un equipo real las credenciales de montaje deben ser de un usuario sin privilegios, con acceso solo a ese recurso: cualquiera que consiguiera leer el fichero obtendría el control del dominio.
+
+Se añade al final de `/etc/fstab` la línea de montaje:
+
+```text
+//dc/recursos  /mnt/recursos  cifs  credentials=/etc/samba/.smbcredentials,_netdev,nofail  0  0
+```
+
+| Parte | Descripción |
+|-------|-------------|
+| `//dc/recursos` | Recurso que se monta |
+| `/mnt/recursos` | Punto de montaje |
+| `cifs` | Tipo de sistema de ficheros: SMB |
+| `credentials=...` | Fichero con el usuario, la contraseña y el dominio |
+| `_netdev` | Indica que es un recurso de red: no se intenta montar hasta que la red está disponible |
+| `nofail` | Si el servidor no responde, el equipo arranca igualmente |
+| `0 0` | Sin copia con `dump` y sin comprobación con `fsck`, que no tienen sentido en un recurso de red |
+
+Se prueba el montaje, que monta todo lo indicado en `/etc/fstab`, y se comprueba que no da errores:
 
 ```bash
-root@ud101:~$ chmod 600 /etc/samba/.smbcredentials
+root@ud101:~# mount -a
+root@ud101:~# ls /mnt/recursos
+EXAMEN.txt
 ```
 
-- Editar el fichero `/etc/fstab` para añadir la directiva de montaje de red CIFS:
-
-```bash
-root@ud101:~$ nano /etc/fstab
-```
-
-Añadimos la siguiente línea al final del archivo:
-
-```bash
-//dc/recursos /mnt/recursos cifs defaults,user,credentials=/etc/samba/.smbcredentials 0 2
-```
-
-- Probamos el montaje (que leerá todo lo contenido en `/etc/fstab`) y verificamos que no lanza ningún error:
-
-```bash
-root@ud101:~$ mount -a
-```
+> **Nota:** Al montar como `root`, los ficheros aparecen a nombre de `root` en el cliente. Para que aparezcan a nombre de un usuario concreto, se añaden las opciones `uid=` y `gid=`. Los permisos reales siguen siendo los del servidor, aplicados al usuario de las credenciales.

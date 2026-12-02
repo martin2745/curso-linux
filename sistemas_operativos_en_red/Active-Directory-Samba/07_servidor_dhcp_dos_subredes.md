@@ -1,40 +1,87 @@
-# 07 Servidor DHCP con dos subredes
+# Servicio DHCP para varias subredes
 
 ## Índice
 
-1. [Introducción al escenario](#introducción-al-escenario)
-2. [Implementación del servidor DHCP](#implementación-del-servidor-dhcp)
-   - [1. Instalación del Servidor DHCP](#1-instalación-del-servidor-dhcp)
-   - [2. Configuración de las Interfaces de Red](#2-configuración-de-las-interfaces-de-red)
-   - [3. Configuración Principal del Servicio (dhcpd.conf)](#3-configuración-principal-del-servicio-dhcpdconf)
-   - [Reiniciamos el servicio DHCP](#reiniciamos-el-servicio-dhcp)
-3. [Configuraciones en clientes](#configuraciones-en-clientes)
-   - [Configuración de Ubuntu Desktop](#configuración-de-ubuntu-desktop)
-   - [Configuración de Windows 10](#configuración-de-windows-10)
-4. [Modificación de NFTABLES](#modificación-de-nftables)
-5. [Configuración del Servidor Samba4 AD-DC](#configuración-del-servidor-samba4-ad-dc)
-   - [Otras configuraciones menores en los clientes](#otras-configuraciones-menores-en-los-clientes)
-   - [Configuraciones finales del servidor AD-DC](#configuraciones-finales-del-servidor-ad-dc)
+1. [Objetivo y escenario](#1-objetivo-y-escenario)
+2. [División de la red en dos subredes](#2-división-de-la-red-en-dos-subredes)
+3. [Nuevas IP del servidor](#3-nuevas-ip-del-servidor)
+4. [Resolución de nombres del controlador de dominio](#4-resolución-de-nombres-del-controlador-de-dominio)
+   - 4.1. [Ficheros /etc/hosts y /etc/resolv.conf](#41-ficheros-etchosts-y-etcresolvconf)
+   - 4.2. [Registros DNS del dominio](#42-registros-dns-del-dominio)
+5. [Servidor DHCP](#5-servidor-dhcp)
+   - 5.1. [Cómo funciona DHCP](#51-cómo-funciona-dhcp)
+   - 5.2. [Instalación e interfaces](#52-instalación-e-interfaces)
+   - 5.3. [Fichero dhcpd.conf](#53-fichero-dhcpdconf)
+   - 5.4. [Arranque del servicio](#54-arranque-del-servicio)
+6. [Configuración de los clientes](#6-configuración-de-los-clientes)
+   - 6.1. [Ubuntu Desktop](#61-ubuntu-desktop)
+   - 6.2. [Windows 10](#62-windows-10)
+7. [NAT y servidor de hora](#7-nat-y-servidor-de-hora)
+8. [Zonas DNS con las RSAT](#8-zonas-dns-con-las-rsat)
+9. [Comprobación final](#9-comprobación-final)
 
 ---
 
-## Introducción al escenario
+## 1. Objetivo y escenario
 
-Vamos a instalar un servidor DHCP en nuestro controlador de dominio teniendo en cuenta el contexto de nuestro proyecto (`Servidor Samba4 AD-DC` con clientes `Windows` y `Ubuntu`) y dos máquinas cliente. Inicialmente en nuestra red las máquinas tienen las siguientes IPs estáticas:
+Hasta ahora, las tres máquinas compartían la red `192.168.100.0/24` con IP fijas. En este documento la red se divide en **dos subredes**, una para cada cliente, y el servidor pasa a repartir las IP por **DHCP** en las dos:
 
-- `Ubuntu Server`: `192.168.100.6/24`.
-- `Ubuntu Desktop`: `192.168.100.7/24`.
-- `Windows 10`: `192.168.100.8/24`.
+| Equipo | Antes | Después |
+|--------|-------|---------|
+| `dc` (Ubuntu Server) | `enp0s8`: `192.168.100.6/24` | `enp0s8`: `192.168.100.1/25` (subred 1) · `enp0s9`: `192.168.100.129/25` (subred 2) |
+| `ud101` (Ubuntu Desktop) | `192.168.100.7/24` fija | Subred 1, por DHCP (`.10` a `.110`) |
+| `w101` (Windows 10) | `192.168.100.8/24` fija | Subred 2, por DHCP (`.140` a `.240`) |
 
-Vamos a realizar las modificaciones necesarias para poder tener dos subredes separadas. Teniendo en cuenta que partimos del CIDR `192.168.100.0/24`, vamos a dividir la red en dos subredes de igual tamaño utilizando una máscara `/25` (`192.168.100.0/25` y `192.168.100.128/25`):
+```mermaid
+flowchart TB
+    INET(("Internet"))
+    subgraph DC["dc · Samba AD DC, DHCP, DNS, NTP y router"]
+        NAT["enp0s3 · NAT · 10.0.2.15"]
+        E8["enp0s8 · 192.168.100.1/25"]
+        E9["enp0s9 · 192.168.100.129/25"]
+    end
+    subgraph S1["Subred 1 · 192.168.100.0/25 · red interna «subred1»"]
+        UD["ud101 · DHCP: .10 a .110"]
+    end
+    subgraph S2["Subred 2 · 192.168.100.128/25 · red interna «subred2»"]
+        W["w101 · DHCP: .140 a .240"]
+    end
+    INET --- NAT
+    E8 --- UD
+    E9 --- W
+```
 
-- `Ubuntu Server`: Tenemos que añadir un nuevo adaptador de red virtual para tener presencia en ambas. Una interfaz trabajará en la subred de `Ubuntu Desktop` (`192.168.100.1/25`) y la otra interfaz en la subred de `Windows 10` (`192.168.100.129/25`). Ambas interfaces actuarán como puerta de enlace (Gateway) para sus respectivas subredes.
-- `Ubuntu Desktop`: Trabajará en la red `192.168.100.0/25`, siendo esta la Subred 1.
-- `Windows 10`: Trabajará en la red `192.168.100.128/25`, siendo esta la Subred 2.
+En VirtualBox, el servidor necesita un **tercer adaptador** conectado a una segunda red interna, y cada cliente debe estar conectado a la red interna de su subred.
 
-Tenemos que realizar entonces las siguientes modificaciones en nuestro `Ubuntu Server` (fichero Netplan) para configurar estas IPs de forma estática:
+> **Nota:** Separar los equipos en subredes distintas es habitual para aislar grupos de equipos (aulas, departamentos) y aplicar a cada uno su propia configuración. El servidor, que está en las dos, hace de router entre ellas.
 
-```bash
+---
+
+## 2. División de la red en dos subredes
+
+La red `192.168.100.0/24` tiene 256 direcciones. Con la máscara `/25` (`255.255.255.128`) se divide en dos subredes de 128 direcciones:
+
+| | Subred 1 | Subred 2 |
+|--|----------|----------|
+| Dirección de red | `192.168.100.0/25` | `192.168.100.128/25` |
+| Máscara | `255.255.255.128` | `255.255.255.128` |
+| Direcciones útiles | `.1` a `.126` | `.129` a `.254` |
+| Difusión (*broadcast*) | `.127` | `.255` |
+| Puerta de enlace (el servidor) | `.1` | `.129` |
+| Rango del DHCP | `.10` a `.110` | `.140` a `.240` |
+| Cliente | `ud101` | `w101` |
+
+> **Recuerda:** La primera dirección de cada subred identifica la red y la última es la de difusión: ninguna de las dos se puede asignar a un equipo. Por eso la subred 1 termina en la `.126` y la 2 empieza en la `.129`.
+
+---
+
+## 3. Nuevas IP del servidor
+
+**SERVIDOR**
+
+Se cambia el fichero de Netplan del servidor con las dos nuevas interfaces:
+
+```yaml
 network:
   version: 2
   ethernets:
@@ -48,16 +95,18 @@ network:
         - 192.168.100.129/25
 ```
 
-Tras aplicar la configuración con `netplan apply`, verificamos que las interfaces tienen asignadas las IPs correctas:
+Tras aplicarlo con `netplan apply`, se comprueban las IP:
 
 ```bash
-enp0s8: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000
+root@dc:~# ip -c a
+...
+3: enp0s8: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000
     link/ether 08:00:27:a0:71:dc brd ff:ff:ff:ff:ff:ff
     inet 192.168.100.1/25 brd 192.168.100.127 scope global enp0s8
        valid_lft forever preferred_lft forever
     inet6 fe80::a00:27ff:fea0:71dc/64 scope link
        valid_lft forever preferred_lft forever
-enp0s9: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000
+4: enp0s9: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000
     link/ether 08:00:27:bc:38:14 brd ff:ff:ff:ff:ff:ff
     inet 192.168.100.129/25 brd 192.168.100.255 scope global enp0s9
        valid_lft forever preferred_lft forever
@@ -65,70 +114,149 @@ enp0s9: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group
        valid_lft forever preferred_lft forever
 ```
 
+La dirección de difusión (`brd`) de cada interfaz confirma la máscara `/25`: `.127` en la subred 1 y `.255` en la 2.
+
+Si el dominio se aprovisionó limitando Samba a la red interna (documento 02, apartado 5.1), hay que añadir la nueva interfaz a la directiva `interfaces` de `/etc/samba/smb.conf` y reiniciar el servicio:
+
+```ini
+[global]
+        interfaces = lo enp0s8 enp0s9
+        bind interfaces only = yes
+```
+
+```bash
+root@dc:~# systemctl restart samba-ad-dc
+```
+
 ---
 
-## Implementación del servidor DHCP
+## 4. Resolución de nombres del controlador de dominio
 
-### 1. Instalación del Servidor DHCP
+**SERVIDOR**
 
-El primer paso consiste en actualizar los repositorios e instalar el software oficial de servidor DHCP de Internet Systems Consortium (`isc-dhcp-server`).
+El servidor ya no tiene la IP `192.168.100.6`, pero tanto sus ficheros de configuración como el DNS del dominio siguen apuntando a ella. Hay que actualizarlos **antes** de pasar los clientes a DHCP: si no, recibirán del DNS una dirección del controlador de dominio que ya no existe.
+
+### 4.1. Ficheros /etc/hosts y /etc/resolv.conf
+
+En `/etc/hosts`, la línea del controlador de dominio pasa a la nueva IP de la subred 1:
+
+```bash
+root@dc:~# grep dc /etc/hosts
+192.168.100.1 dc.instituto.local dc
+```
+
+`/etc/resolv.conf` tiene el atributo inmutable (documento 02, apartado 2.3), así que hay que quitárselo para editarlo y volver a ponérselo después:
+
+```bash
+root@dc:~# lsattr /etc/resolv.conf
+----i---------e------- /etc/resolv.conf
+root@dc:~# chattr -i /etc/resolv.conf
+root@dc:~# nano /etc/resolv.conf
+root@dc:~# cat /etc/resolv.conf
+nameserver 192.168.100.1
+search instituto.local
+root@dc:~# chattr +i /etc/resolv.conf
+```
+
+| Orden | Descripción |
+|-------|-------------|
+| `lsattr` | Muestra los atributos del fichero: la `i` indica que es inmutable |
+| `chattr -i` | Quita el atributo inmutable para poder editarlo |
+| `chattr +i` | Lo vuelve a poner al terminar |
+
+### 4.2. Registros DNS del dominio
+
+Al reiniciarse, Samba registra automáticamente en el DNS las IP de sus interfaces, pero la antigua puede quedarse en la zona. Se comprueba qué direcciones devuelve el DNS para el controlador de dominio y para el dominio:
+
+```bash
+root@dc:~# host -t A dc.instituto.local
+root@dc:~# host -t A instituto.local
+```
+
+Las dos consultas deben devolver `192.168.100.1` y `192.168.100.129`. Si falta alguna de las nuevas, se añade, y si sigue apareciendo la `192.168.100.6`, se borra con `samba-tool dns`:
+
+```bash
+root@dc:~# samba-tool dns add 127.0.0.1 instituto.local dc A 192.168.100.129 -U administrator
+root@dc:~# samba-tool dns delete 127.0.0.1 instituto.local dc A 192.168.100.6 -U administrator
+root@dc:~# samba-tool dns delete 127.0.0.1 instituto.local @ A 192.168.100.6 -U administrator
+```
+
+| Parte de la orden | Descripción |
+|-------------------|-------------|
+| `add` / `delete` | Añade o borra un registro |
+| `127.0.0.1` | Servidor DNS al que se conecta: el propio servidor |
+| `instituto.local` | Zona DNS |
+| `dc` o `@` | Nombre del registro dentro de la zona. `@` es la propia zona, es decir, `instituto.local` |
+| `A 192.168.100.129` | Tipo del registro y dirección |
+| `-U administrator` | Usuario del dominio con permiso para modificar el DNS |
+
+> **Nota:** Estos mismos registros se pueden modificar de forma gráfica con el Administrador de DNS de las RSAT, como se ve en el apartado 8.
+
+---
+
+## 5. Servidor DHCP
+
+### 5.1. Cómo funciona DHCP
+
+**DHCP** (*Dynamic Host Configuration Protocol*) asigna automáticamente a cada equipo su configuración de red. El intercambio tiene cuatro mensajes, conocidos por sus iniciales como **DORA**:
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant S as Servidor DHCP (dc)
+    C->>S: DHCPDISCOVER (difusión): ¿hay algún servidor DHCP?
+    S-->>C: DHCPOFFER: te ofrezco la 192.168.100.10
+    C->>S: DHCPREQUEST (difusión): acepto la 192.168.100.10
+    S-->>C: DHCPACK: confirmada, con máscara, puerta de enlace, DNS y dominio
+```
+
+Como los primeros mensajes son de **difusión**, no atraviesan routers: el servidor DHCP recibe las peticiones de cada subred por la interfaz conectada a ella, y así sabe de qué rango debe darle la IP.
+
+### 5.2. Instalación e interfaces
+
+**SERVIDOR**
+
+Se instala el servidor DHCP de ISC:
 
 ```bash
 root@dc:~# apt update && apt install -y isc-dhcp-server
 ```
 
-### 2. Configuración de las Interfaces de Red
+> **Nota:** `isc-dhcp-server` dejó de mantenerse en 2022, aunque sigue en los repositorios y es el más extendido en la documentación. Su sustituto, del mismo fabricante, es **Kea** (paquete `kea-dhcp4-server`).
 
-Debemos indicar al servicio DHCP por qué tarjetas de red debe "escuchar" las peticiones y servir direcciones IP.
+En `/etc/default/isc-dhcp-server` se indican las interfaces por las que debe atender peticiones:
 
 ```bash
 root@dc:~# grep INTERFACESv4 /etc/default/isc-dhcp-server
 INTERFACESv4="enp0s8 enp0s9"
 ```
 
-- **`INTERFACESv4="..."`**: Aquí definimos las interfaces físicas o virtuales por las que el servidor aceptará peticiones DHCP IPv4.
-- En nuestro caso, al poner `"enp0s8 enp0s9"`, estamos indicando explícitamente que queremos servir IPs por dos tarjetas de red diferentes, lo cual coincide con nuestra estrategia de tener dos redes separadas.
+Las dos interfaces de la red interna, una por subred. La interfaz NAT, `enp0s3`, no se incluye: no debe repartir IP hacia la red de VirtualBox.
 
-### 3. Configuración Principal del Servicio (dhcpd.conf)
+### 5.3. Fichero dhcpd.conf
 
-A continuación editamos el archivo principal `/etc/dhcp/dhcpd.conf` donde se definen las opciones globales y las reglas del reparto de IPs para cada subred.
+La configuración del servicio está en `/etc/dhcp/dhcpd.conf`. Al principio del fichero se ponen las **opciones globales**, que se aplican a todas las subredes:
 
-#### Opciones Globales (Configuración del Dominio)
-
-Estas líneas se colocan al principio para afectar a todas las subredes (a menos que se especifique lo contrario dentro de la declaración de una subred particular).
-
-```bash
+```text
 option domain-name "instituto.local";
-option domain-name-servers dc.instituto.local;
 
 default-lease-time 3600;
 max-lease-time 7200;
-```
 
-- **`option domain-name "instituto.local";`**: Asigna el sufijo DNS que se entregará a los clientes. Esto es vital para nuestro **Samba AD-DC**, ya que permite que los equipos se encuentren usando nombres cortos (ej. buscar `pc1` resolverá a `pc1.instituto.local`).
-- **`option domain-name-servers dc.instituto.local;`**: Especifica la dirección del servidor DNS que usarán los clientes. En un entorno de Dominio (AD), **este DNS debe ser el propio Servidor Samba AD-DC** para garantizar la resolución de registros Kerberos y LDAP.
-- **`default-lease-time 3600`**: El tiempo (en segundos, equivale a 1 hora) que una IP se asigna a un cliente por defecto si este no pide un tiempo de concesión específico.
-- **`max-lease-time 7200`**: El tiempo máximo (2 horas) que se le permite tener la IP antes de obligar al cliente a renovarla con el servidor.
-
-#### Activación del Modo Autoritativo
-
-Descomentamos la directiva `authoritative` indicando que nuestro `Ubuntu Server` actúa como el servidor DHCP principal y autorizado de la red.
-
-```bash
 authoritative;
 ```
 
-> **Importante:** La directiva `authoritative;` es crucial. Le dice al servidor: "Yo soy el servidor DHCP oficial y legítimo de esta red". Si un cliente intenta renovar una IP antigua que pertenece a otra red o que ya no es válida, este servidor tiene la potestad de rechazarla enviando un `DHCPNAK` y forzando al cliente a solicitar una nueva concesión inmediatamente.
+| Directiva | Descripción |
+|-----------|-------------|
+| `option domain-name "instituto.local"` | Dominio que se entrega a los clientes |
+| `default-lease-time 3600` | Tiempo de concesión de la IP, en segundos (1 hora), si el cliente no pide otro |
+| `max-lease-time 7200` | Tiempo máximo de concesión (2 horas): después, el cliente debe renovarla |
+| `authoritative` | El servidor es el DHCP oficial de estas redes: si un cliente pide renovar una IP que no corresponde a su subred, le responde con un rechazo (`DHCPNAK`) y le obliga a pedir una nueva |
 
-#### Definición de Subredes
+Después se define cada subred:
 
-Configuramos los rangos específicos para cada una de las dos redes en el fichero.
-
-**Subred 1 (Parte baja - 192.168.100.0/25)**
-
-Esta subred abarca desde la IP `.0` (identificador de red) hasta la `.127` (dirección de broadcast).
-
-```bash
+```text
+# Subred 1: 192.168.100.0/25
 subnet 192.168.100.0 netmask 255.255.255.128 {
     option routers 192.168.100.1;
     option subnet-mask 255.255.255.128;
@@ -136,19 +264,8 @@ subnet 192.168.100.0 netmask 255.255.255.128 {
     option domain-name-servers 192.168.100.1;
     range 192.168.100.10 192.168.100.110;
 }
-```
 
-- **`subnet 192.168.100.0 netmask 255.255.255.128`**: Define el primer bloque de la red. Observemos que la máscara termina en **.128** (equivalente a `/25`), lo que divide el bloque `/24` original.
-- **`option routers 192.168.100.1;`**: Es la **Puerta de Enlace (Gateway)** entregada al cliente. Apunta a la primera IP útil de este bloque configurada en la interfaz `enp0s8` del servidor.
-- **`option subnet-mask 255.255.255.128;`**: Indica a los clientes que la red termina en la `.127`.
-- **`option domain-name-servers 192.168.100.1;`**: El DNS apunta a la IP local del servidor en esta subred para que resuelva el dominio Samba más rápido.
-- **`range 192.168.100.10 192.168.100.110;`**: El **Pool de IPs** dinámicas. Es importante no sobrepasar la `.126`.
-
-**Subred 2 (Parte alta - 192.168.100.128/25)**
-
-Esta subred abarca desde la IP `.128` hasta la `.255`.
-
-```bash
+# Subred 2: 192.168.100.128/25
 subnet 192.168.100.128 netmask 255.255.255.128 {
     option routers 192.168.100.129;
     option subnet-mask 255.255.255.128;
@@ -158,9 +275,18 @@ subnet 192.168.100.128 netmask 255.255.255.128 {
 }
 ```
 
-#### Reiniciamos el servicio DHCP
+| Directiva | Descripción |
+|-----------|-------------|
+| `subnet ... netmask ...` | La subred y su máscara. Debe coincidir con la IP de una de las interfaces del servidor |
+| `option routers` | Puerta de enlace: la IP del servidor en esa subred |
+| `option subnet-mask` | Máscara que se entrega a los clientes |
+| `option domain-search` | Dominio que se añade a los nombres cortos: `ping dc` busca `dc.instituto.local` |
+| `option domain-name-servers` | Servidor DNS: el controlador de dominio, con su IP en esa subred. Es imprescindible para que los clientes encuentren el dominio |
+| `range` | Rango de IP que se reparten. Debe estar dentro de la subred y no incluir la IP del servidor |
 
-Debemos reiniciar el servicio `isc-dhcp-server` para aplicar la configuración. Comprobamos su estado para verificar que está escuchando (Listening) en ambas interfaces correctamente.
+> **Advertencia:** El servidor DNS se indica con una **IP**, no con un nombre como `dc.instituto.local`. Con un nombre, `dhcpd` lo resuelve al arrancar y entrega la dirección que obtenga, que podría ser la de otra subred o la del adaptador NAT.
+
+### 5.4. Arranque del servicio
 
 ```bash
 root@dc:~# systemctl restart isc-dhcp-server
@@ -174,15 +300,19 @@ ene 21 19:48:57 dc dhcpd[1480]: Listening on LPF/enp0s8/08:00:27:a0:71:dc/192.16
 ene 21 19:48:57 dc dhcpd[1480]: Server starting service.
 ```
 
+Las líneas `Listening on` confirman que atiende en las dos interfaces, cada una con su subred. Si el servicio no arranca, los errores de sintaxis de `dhcpd.conf` aparecen en `journalctl -u isc-dhcp-server`.
+
 ---
 
-## Configuraciones en clientes
+## 6. Configuración de los clientes
 
-### Configuración de Ubuntu Desktop
+### 6.1. Ubuntu Desktop
 
-Editamos el fichero de configuración de `netplan` en el cliente para indicarle que debe obtener su IPv4 dinámicamente por DHCP en lugar de tenerla estática, y aplicamos los cambios.
+**CLIENTE UBUNTU**
 
-```bash
+En VirtualBox, el adaptador del cliente se conecta a la red interna de la subred 1. En su fichero de Netplan se sustituye la configuración fija por DHCP, y se quitan la ruta y el DNS, que ahora llegan del servidor:
+
+```yaml
 network:
   version: 2
   renderer: NetworkManager
@@ -192,7 +322,7 @@ network:
       dhcp4: true
 ```
 
-Tras aplicar con `netplan apply`, comprobamos que el equipo recibe una IP del rango `.10` al `.110` y que tiene conectividad con la puerta de enlace.
+Tras `netplan apply`, el cliente recibe una IP del rango `.10` a `.110`. Se comprueba la conexión con su puerta de enlace:
 
 ```bash
 root@ud101:~# ping -c 4 192.168.100.1
@@ -206,15 +336,38 @@ PING 192.168.100.1 (192.168.100.1) 56(84) bytes of data.
 4 packets transmitted, 4 received, 0% packet loss, time 3003ms
 ```
 
-### Configuración de Windows 10
+Las entradas fijas del controlador de dominio que se añadieron a `/etc/hosts` en el documento 04 ya no hacen falta, porque el DNS entregado por DHCP resuelve el dominio. Se borran, y queda solo:
 
-En la máquina Windows 10 (Subred 2), debemos modificar las propiedades del adaptador de red para obtener una IP y DNS de forma automática.
+```bash
+root@ud101:~# cat /etc/hosts
+127.0.0.1 localhost
+127.0.1.1 ud101
+
+# The following lines are desirable for IPv6 capable hosts
+...
+```
+
+Se comprueba que el DHCP ha entregado el dominio de búsqueda y que el dominio se resuelve por DNS:
+
+```bash
+root@ud101:~# tail -1 /etc/resolv.conf
+search instituto.local
+root@ud101:~# ping -c 3 dc.instituto.local
+...
+64 bytes from instituto.local (192.168.100.1): icmp_seq=1 ttl=64 time=5.59 ms
+```
+
+### 6.2. Windows 10
+
+**CLIENTE WINDOWS**
+
+En VirtualBox, el adaptador se conecta a la red interna de la subred 2. En las propiedades del adaptador de red se selecciona obtener la IP y el DNS automáticamente:
 
 ![01](./imagenes/07/01.png)
 
-A continuación, abrimos una consola de comandos `cmd` y verificamos que ha adquirido una IP del rango `.140` a `.240` y que los servidores DNS y DHCP apuntan a `192.168.100.129`.
+Se comprueba la configuración recibida:
 
-```bash
+```bat
 C:\Users\usuario>ipconfig /all
 
 Configuración IP de Windows
@@ -230,9 +383,9 @@ Adaptador de Ethernet Ethernet:
    Servidores DNS. . . . . . . . . . . . . . : 192.168.100.129
 ```
 
-Verificamos la conexión con la puerta de enlace:
+La IP es la primera del rango de la subred 2, y la puerta de enlace, el servidor DHCP y el DNS son la `192.168.100.129`, la IP del servidor en esa subred. Se comprueba la conexión:
 
-```bash
+```bat
 C:\Users\usuario>ping 192.168.100.129
 
 Haciendo ping a 192.168.100.129 con 32 bytes de datos:
@@ -242,11 +395,11 @@ Respuesta desde 192.168.100.129: bytes=32 tiempo=1ms TTL=64
 
 ---
 
-## Modificación de NFTABLES
+## 7. NAT y servidor de hora
 
-Actualmente, el servidor tenía una configuración de `nftables` que permitía la salida SNAT (Masquerade) para la red original `192.168.100.0/24`. Al haber segmentado la red, es una buena práctica (y en algunos kernels, obligatorio) crear reglas precisas para las nuevas subredes originadas.
+**SERVIDOR**
 
-Visualizamos la tabla actual:
+**NAT.** La regla de SNAT del [documento 05](./05_snat_con_nftables_ubuntu_server.md) enmascara el tráfico que sale de `192.168.100.0/24`, y las dos subredes `/25` están dentro de ese rango, así que **no hay que cambiar nada**: los clientes de las dos subredes ya tienen salida a Internet. Se puede comprobar en el contador de la regla:
 
 ```bash
 root@dc:~# nft list table nat
@@ -258,110 +411,47 @@ table ip nat {
 }
 ```
 
-Añadimos las siguientes reglas específicas para nuestras dos subredes `/25`.
+> **Nota:** Si se prefiere que la regla refleje las dos subredes, se puede sustituir por `ip saddr { 192.168.100.0/25, 192.168.100.128/25 }`. El resultado es el mismo.
+
+**Servidor de hora.** En la configuración de `chrony` del [documento 02](./02_promover_samba_AD.md), la directiva `allow 192.168.100.0/24` también incluye las dos subredes. La que hay que revisar es `bindcmdaddress 192.168.100.6`: esa IP ya no existe, y `chronyd` no podrá usarla. Se quita, o se cambia por la nueva IP del servidor:
 
 ```bash
-root@dc:~# nft add rule ip nat postrouting oifname "enp0s3" ip saddr 192.168.100.0/25 counter masquerade
-root@dc:~# nft add rule ip nat postrouting oifname "enp0s3" ip saddr 192.168.100.128/25 counter masquerade
+root@dc:~# tail -4 /etc/chrony/chrony.conf
+# Configuración para NTP del AD
+bindcmdaddress 192.168.100.1
+allow 192.168.100.0/24
+ntpsigndsocket /var/lib/samba/ntp_signd
+root@dc:~# systemctl restart chrony
 ```
 
-Revisamos la inserción en memoria:
-
-```bash
-root@dc:~# nft list table nat
-table ip nat {
-        chain postrouting {
-                ...
-                oifname "enp0s3" ip saddr 192.168.100.0/24 counter masquerade
-                oifname "enp0s3" ip saddr 192.168.100.0/25 counter masquerade
-                oifname "enp0s3" ip saddr 192.168.100.128/25 counter masquerade
-        }
-}
-```
-
-Para hacer persistente la configuración de las reglas a través de reinicios, volcamos el conjunto al fichero y reiniciamos el servicio.
-
-```bash
-root@dc:~# nft list ruleset > /etc/nftables.conf
-root@dc:~# systemctl restart nftables
-```
-
-En estos momentos los clientes de ambas subredes deberían tener salida transparente a Internet.
+> **Advertencia:** Si los clientes no pueden sincronizar la hora con el servidor, en cuanto sus relojes se desvíen más de 5 minutos Kerberos rechazará los inicios de sesión.
 
 ---
 
-## Configuración del Servidor Samba4 AD-DC
+## 8. Zonas DNS con las RSAT
 
-Tenemos que realizar la re-configuración del servidor de tiempo `chrony` para que los clientes sean capaces de sincronizarse con el servidor escuchando en sus nuevas interfaces.
+**CLIENTE WINDOWS**
 
-> **Advertencia:** En un entorno Active Directory (AD), la autenticación funciona mediante Kerberos. Kerberos es extremadamente sensible al tiempo: si el reloj del servidor y el del cliente difieren en más de 5 minutos, el inicio de sesión será denegado por seguridad para evitar ataques de repetición.
+Además de los registros del apartado 4.2, conviene crear la **zona de búsqueda inversa**, que permite resolver una IP a su nombre. Se hace con el Administrador de DNS de las RSAT ([documento 06](./06_rsat_administrar_servidor_samba.md)).
 
-Editamos el fichero `/etc/chrony/chrony.conf` para vincular (`bindcmdaddress`) el servicio a ambas interfaces de red y autorizar (`allow`) a ambas subredes.
+| Zona | Pregunta que responde | Ejemplo |
+|------|----------------------|---------|
+| Búsqueda **directa** | Tengo el nombre: ¿cuál es su IP? | `dc.instituto.local` → `192.168.100.1` |
+| Búsqueda **inversa** | Tengo la IP: ¿qué nombre tiene? | `192.168.100.1` → `dc.instituto.local` |
 
-```bash
-# Configuración para NTP del AD
-bindcmdaddress 192.168.100.1
-bindcmdaddress 192.168.100.129
-allow 192.168.100.0/25
-allow 192.168.100.128/25
-ntpsigndsocket /var/lib/samba/ntp_signd
-```
+> **Nota:** La zona inversa no es imprescindible para el dominio, pero la usan muchas herramientas de diagnóstico y de auditoría para mostrar nombres en lugar de IP.
 
-### Otras configuraciones menores en los clientes
+**Registros directos.** Si los registros del controlador de dominio no se actualizaron con `samba-tool` en el apartado 4.2, se hace aquí: se edita el host `dc`, que apuntaba a `192.168.100.6`, con la IP de la subred 1, marcando *Actualizar registro del puntero (PTR) asociado*:
 
-#### Cliente Ubuntu Desktop
-
-Tenemos que editar el fichero `/etc/hosts` en el cliente Ubuntu para limpiarlo. Ahora no son necesarias las entradas estáticas (hardcoded) para `instituto.local` ni `dc.instituto.local`, ya que el servidor DNS dinámico provisto por el DHCP se encargará de resolverlas.
-
-```bash
-root@ud101:~# cat /etc/hosts
-127.0.0.1 localhost
-127.0.1.1 ubuntu
-
-# Eliminamos o comentamos las líneas antiguas del DC
-# The following lines are desirable for IPv6 capable hosts
-...
-```
-
-Verificamos que el DHCP ha insertado correctamente la búsqueda de dominio en la configuración DNS del cliente (`resolv.conf`).
-
-```bash
-root@ud101:~# tail -1 /etc/resolv.conf
-search instituto.org instituto.local
-```
-
-Comprobamos resoluciones y conectividad:
-
-```bash
-root@ud101:~# ping -c 3 instituto.local
-...
-64 bytes from instituto.local (192.168.100.1): icmp_seq=1 ttl=64 time=24.7 ms
-
-root@ud101:~# ping -c 3 dc.instituto.local
-...
-64 bytes from instituto.local (192.168.100.1): icmp_seq=1 ttl=64 time=5.59 ms
-```
-
-#### Windows 10 con RSAT
-
-Debemos realizar modificaciones del DNS del controlador de dominio usando las herramientas gráficas **RSAT** en Windows. 
-
-> **Recuerda:** Entendemos el DNS como la "agenda telefónica" de la red.
-> - **Zona de Búsqueda Directa**: "Tengo el nombre, quiero la IP". Obligatoria. Convierte `dc.instituto.local` a IP.
-> - **Zona de Búsqueda Inversa**: "Tengo la IP, quiero el nombre". Zona "espejo", convierte la IP devuelta en un nombre. Es fundamental para diagnósticos de red o servicios de auditoría.
-
-En la **zona de búsqueda directa**, tendremos que editar el Host `dc` (que previamente apuntaba a la antigua IP `192.168.100.6`) y cambiarlo por la IP de la Subred 1 (`192.168.100.1`), asegurándonos de marcar "Actualizar registro de puntero PTR".
 ![02](./imagenes/07/02.png)
 
-Adicionalmente, agregamos un **Nuevo Host (A)** llamado `dc` asociado a la IP de la Subred 2 (`192.168.100.129`). 
+Y se añade un **nuevo host (A)** `dc` con la IP de la subred 2, `192.168.100.129`, para que los clientes de cualquiera de las dos subredes encuentren el controlador de dominio:
+
 ![03](./imagenes/07/03.png)
 
-Estas modificaciones permitirán a cualquier cliente, independientemente de su subred, localizar la IP de un Controlador de Dominio válido.
-
-A continuación, vamos a crear las correspondientes **Zonas Inversas** para el rango de red `192.168.100.x` utilizando el asistente:
+**Zona inversa.** Se crea la zona de búsqueda inversa de la red `192.168.100.x` con el asistente: zona principal, replicada en todos los servidores DNS del dominio:
 
 ![04](./imagenes/07/04.png)
-*(Sigue las capturas de pantalla para establecer la zona Principal, replicada a todos los servidores DNS del dominio).*
 ![05](./imagenes/07/05.png)
 ![06](./imagenes/07/06.png)
 ![07](./imagenes/07/07.png)
@@ -369,16 +459,24 @@ A continuación, vamos a crear las correspondientes **Zonas Inversas** para el r
 ![09](./imagenes/07/09.png)
 ![10](./imagenes/07/10.png)
 
-Tras finalizar el asistente, creamos los registros **Puntero (PTR)** manualmente para las interfaces del servidor, apuntando `192.168.100.1` y `192.168.100.129` al nombre de host `dc.instituto.local`.
+Por último, se crean los registros **puntero (PTR)** de las dos IP del servidor, `192.168.100.1` y `192.168.100.129`, hacia `dc.instituto.local`:
 
 ![11](./imagenes/07/11.png)
 ![12](./imagenes/07/12.png)
 ![13](./imagenes/07/13.png)
 ![14](./imagenes/07/14.png)
 
-Para probar la efectividad, utilizamos `nslookup` desde el propio cliente Windows:
+> **Nota:** La zona inversa y sus registros también se pueden crear desde el servidor con `samba-tool dns zonecreate 127.0.0.1 100.168.192.in-addr.arpa -U administrator` y `samba-tool dns add 127.0.0.1 100.168.192.in-addr.arpa 1 PTR dc.instituto.local -U administrator`.
 
-```bash
+---
+
+## 9. Comprobación final
+
+**CLIENTE WINDOWS**
+
+Se comprueba con `nslookup` que el cliente resuelve el controlador de dominio:
+
+```bat
 C:\Users\alumno>nslookup dc
 Servidor:  dc.instituto.local
 Address:  192.168.100.129
@@ -389,7 +487,9 @@ Addresses:  192.168.100.1
           192.168.100.129
 ```
 
-Y desde el cliente Ubuntu:
+> **Importante:** En esta salida aparece también la `10.0.2.15`, la IP del adaptador NAT del servidor: el dominio se aprovisionó sin limitar Samba a la red interna. Un cliente que recibiera esa dirección no podría llegar al controlador de dominio. Se elimina como se explica en el apartado 7.1 del [documento 02](./02_promover_samba_AD.md).
+
+**CLIENTE UBUNTU**
 
 ```bash
 alumno@ud101:~$ nslookup dc.instituto.local
@@ -411,43 +511,15 @@ alumno@ud101:~$ ping -c3 google.es
 64 bytes from mad41s11-in-f3.1e100.net (142.250.185.3): icmp_seq=1 ttl=116 time=55.7 ms
 ```
 
-> **Nota:** La prueba de `nslookup 192.168.100.1` demuestra que la **Zona Inversa** funciona al devolver múltiples nombres asociados a una misma IP del Controlador de Dominio. El `ping` a Google verifica que los forwarders DNS y el NAT siguen activos tras los cambios.
+| Prueba | Qué demuestra |
+|--------|---------------|
+| `nslookup dc.instituto.local` | La zona directa resuelve el controlador de dominio. El servidor `127.0.0.53` es el resolvedor local de Ubuntu, que reenvía la consulta al DNS recibido por DHCP |
+| `nslookup 192.168.100.1` | La zona inversa funciona: devuelve los nombres asociados a esa IP |
+| `ping -c3 google.es` | El *forwarder* del DNS y el NAT siguen funcionando tras los cambios |
 
-### Configuraciones finales del servidor AD-DC
+**SERVIDOR**
 
-Como nuestro servidor `Ubuntu Server` ha cambiado sus propias IPs, debemos limpiar su fichero `/etc/hosts` para no crear un bucle confuso, delegando toda resolución interna al archivo `/etc/resolv.conf` y a `Samba`.
-
-```bash
-root@dc:~# cat /etc/hosts
-127.0.0.1 localhost
-127.0.1.1 ubuntuserver
-
-# Configuraciones
-# Comentamos la línea de dc manual
-# 192.168.100.1   dc.instituto.local dc instituto.local instituto
-...
-```
-
-Editamos `/etc/resolv.conf` para que el servidor se pregunte a sí mismo (`192.168.100.1`), pero debemos remover temporalmente el atributo inmutable (`-i`) para permitir el cambio.
-
-```bash
-root@dc:~# lsattr /etc/resolv.conf
-----i---------e------- /etc/resolv.conf
-
-root@dc:~# chattr -i /etc/resolv.conf
-root@dc:~# nano /etc/resolv.conf
-```
-
-Introducimos:
-
-```bash
-root@dc:~# cat /etc/resolv.conf
-nameserver 192.168.100.1
-nameserver 8.8.8.8
-search instituto.local
-```
-
-Restablecemos el atributo inmutable para proteger el fichero (`chattr +i /etc/resolv.conf`) y confirmamos que la red está completamente operativa haciendo ping al cliente Windows por nombre:
+Por último, el servidor resuelve por nombre al cliente Windows, que se ha registrado en el DNS del dominio con su nueva IP:
 
 ```bash
 root@dc:~# ping -c3 w101
