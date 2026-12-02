@@ -249,8 +249,8 @@ Linux es conocido por su **seguridad, estabilidad y flexibilidad**, característ
 
 | Documento | De qué trata |
 |---|---|
-| [Samba como servidor independiente](./sistemas_operativos_en_red/ampliacion/samba_standalone.md) | Versión avanzada: recursos compartidos, usuarios, permisos, impresoras y RAID con Samba. |
-| [Samba como controlador de dominio](./sistemas_operativos_en_red/ampliacion/samba_ad_dc.md) | Active Directory con Samba en Debian: dominio, usuarios, clientes, ACL y cuotas. |
+| [Samba como servidor independiente](./sistemas_operativos_en_red/ampliacion_samba/samba_standalone.md) | Versión avanzada: recursos compartidos, usuarios, permisos, impresoras y RAID con Samba. |
+| [Samba como controlador de dominio](./sistemas_operativos_en_red/ampliacion_samba/samba_ad_dc.md) | Active Directory con Samba en Debian: dominio, usuarios, clientes, ACL y cuotas. |
 
 ### Active Directory con Samba (serie sobre Ubuntu)
 
@@ -354,6 +354,6 @@ Los apuntes, tareas y soluciones elaborados para este repositorio se publican ba
 | | |
 |---|---|
 | **Qué cubre la licencia** | Los documentos propios del repositorio: apuntes, tareas, soluciones, *scripts* y esquemas. |
-| **Excepciones** | Los documentos de ampliación [Samba como servidor independiente](./sistemas_operativos_en_red/ampliacion/samba_standalone.md) y [Samba como controlador de dominio](./sistemas_operativos_en_red/ampliacion/samba_ad_dc.md) de *Sistemas operativos en red* adaptan materiales de Ricardo Feijoo Costa y se distribuyen bajo la licencia **[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.es)**, como sus originales. |
+| **Excepciones** | Los documentos de ampliación [Samba como servidor independiente](./sistemas_operativos_en_red/ampliacion_samba/samba_standalone.md) y [Samba como controlador de dominio](./sistemas_operativos_en_red/ampliacion_samba/samba_ad_dc.md) de *Sistemas operativos en red* adaptan materiales de Ricardo Feijoo Costa y se distribuyen bajo la licencia **[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.es)**, como sus originales. |
 | **Qué no cubre** | Los libros de la carpeta `libros/` escritos por terceros, que pertenecen a sus autores. |
 | **Marcas citadas** | Linux es una marca registrada de Linus Torvalds; Debian, de Software in the Public Interest; Ubuntu, de Canonical Ltd.; Red Hat, de Red Hat, Inc.; Windows, de Microsoft Corporation; y VirtualBox, de Oracle Corporation. Este repositorio no está relacionado con ninguna de ellas ni cuenta con su respaldo. |

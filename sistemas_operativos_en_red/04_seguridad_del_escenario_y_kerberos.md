@@ -386,7 +386,7 @@ flowchart TB
 
 Haber montado cada servicio por separado tiene un enorme valor: permite **entender qué hace cada pieza por dentro**. Cuando después se administra un controlador de dominio, ya no es una caja negra, porque se sabe que ahí dentro hay un LDAP guardando los usuarios, un Kerberos emitiendo tickets y un Samba sirviendo los ficheros.
 
-> **Nota:** La instalación de un controlador de dominio con Samba se desarrolla en los [apuntes de ampliación de Samba como controlador de dominio](./ampliacion/samba_ad_dc.md), y la de Active Directory con Windows Server es el contenido de las siguientes unidades del módulo. Llegarás a ellas sabiendo ya qué ocurre en este escenario, porque habrás construido a mano cada una de las piezas que el dominio integra.
+> **Nota:** La instalación de un controlador de dominio con Samba se desarrolla en los [apuntes de ampliación de Samba como controlador de dominio](./ampliacion_samba/samba_ad_dc.md), y la de Active Directory con Windows Server es el contenido de las siguientes unidades del módulo. Llegarás a ellas sabiendo ya qué ocurre en este escenario, porque habrás construido a mano cada una de las piezas que el dominio integra.
 
 ---
 
