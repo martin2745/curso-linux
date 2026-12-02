@@ -1,6 +1,6 @@
 # Samba como controlador de dominio Active Directory (AD DC) en Debian
 
-> **Nota sobre autoría y licencia:** Estos apuntes son una adaptación al castellano, ampliada y actualizada a Debian 13, de la *Cheat-Sheet: Samba4 Debian GNU/Linux - AD DC (Active Directory Domain Controller)* de **Ricardo Feijoo Costa** ([repoEDU-CCbySA](https://ricardofc.github.io/repoEDU-CCbySA/)), publicada bajo licencia [Creative Commons Reconocimiento-CompartirIgual 4.0 (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/deed.es). Por ese motivo, **este documento se distribuye también bajo la licencia CC BY-SA 4.0**, a diferencia del resto del repositorio. Es la continuación del [documento 05](./05_samba_standalone.md), sobre Samba como servidor independiente, del que reutiliza el escenario y los arrays de discos.
+> **Nota sobre autoría y licencia:** Estos apuntes son una adaptación al castellano, ampliada y actualizada a Debian 13, de la *Cheat-Sheet: Samba4 Debian GNU/Linux - AD DC (Active Directory Domain Controller)* de **Ricardo Feijoo Costa** ([repoEDU-CCbySA](https://ricardofc.github.io/repoEDU-CCbySA/)), publicada bajo licencia [Creative Commons Reconocimiento-CompartirIgual 4.0 (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/deed.es). Por ese motivo, **este documento se distribuye también bajo la licencia CC BY-SA 4.0**, a diferencia del resto del repositorio. Es la continuación de los [apuntes de Samba como servidor independiente](./samba_standalone.md), sobre Samba como servidor independiente, del que reutiliza el escenario y los arrays de discos.
 
 ## Índice
 
@@ -47,7 +47,7 @@
 
 ## 1. Introducción: Samba como controlador de dominio
 
-Un **controlador de dominio Active Directory** (*AD DC*) es el servidor que centraliza la identidad de todos los usuarios y equipos de una red. En lugar de que cada máquina tenga sus propios usuarios, como en el servidor independiente del [documento 05](./05_samba_standalone.md), todos se definen una sola vez en el dominio y pueden iniciar sesión en cualquier equipo que pertenezca a él.
+Un **controlador de dominio Active Directory** (*AD DC*) es el servidor que centraliza la identidad de todos los usuarios y equipos de una red. En lugar de que cada máquina tenga sus propios usuarios, como en el servidor independiente de los [apuntes de Samba como servidor independiente](./samba_standalone.md), todos se definen una sola vez en el dominio y pueden iniciar sesión en cualquier equipo que pertenezca a él.
 
 Samba 4 puede actuar como controlador de dominio compatible con el Active Directory de Microsoft. Para ello integra en un único servicio los tres componentes que necesita un dominio:
 
@@ -68,7 +68,7 @@ Estos son los conceptos que aparecen a lo largo del documento:
 | SID | Identificador de seguridad único de cada objeto del dominio. | `S-1-5-21-...` |
 | Cuenta de equipo | Cada equipo del dominio tiene su propia cuenta, terminada en `$`. | `LSERVER1$`, `LCLIENT1$` |
 
-| | Servidor independiente ([documento 05](./05_samba_standalone.md)) | Controlador de dominio (este documento) |
+| | [Servidor independiente](./samba_standalone.md) | Controlador de dominio (este documento) |
 |---|---|---|
 | Quién valida a los usuarios | El propio servidor | El controlador de dominio, para todos los equipos |
 | Dónde se guardan los usuarios | `/var/lib/samba/private/passdb.tdb` | Directorio LDAP (`/var/lib/samba/private/sam.ldb`) |
@@ -77,13 +77,13 @@ Estos son los conceptos que aparecen a lo largo del documento:
 
 > **Nota:** En el escenario original, este paso se llama «promocionar a PDC» (*Primary Domain Controller*). Es un término de los dominios de Windows NT4: en Active Directory todos los controladores de dominio son iguales y se replican entre sí. Hoy «PDC» solo sobrevive como el nombre de uno de los roles especiales (*PDC emulator*) que asume uno de ellos.
 
-> **Nota:** Este repositorio tiene también una serie de apuntes sobre Samba AD con Ubuntu Server y clientes Windows, en la carpeta [Active-Directory-Samba](./Active-Directory-Samba/). Este documento es una vía alternativa, íntegramente sobre Debian y con clientes Linux.
+> **Nota:** Este repositorio tiene también una serie de apuntes sobre Samba AD con Ubuntu Server y clientes Windows, en la carpeta [Active-Directory-Samba](../Active-Directory-Samba/). Este documento es una vía alternativa, íntegramente sobre Debian y con clientes Linux.
 
 ---
 
 ## 2. Escenario y hoja de ruta
 
-Se usa el mismo escenario que en el apartado 2 del [documento 05](./05_samba_standalone.md): el servidor `lserver1` (`172.16.10.254`), que pasa de servidor independiente a controlador de dominio, y el cliente `lclient1` (`172.16.10.150`), que se une al dominio. Los datos del dominio son:
+Se usa el mismo escenario que en el apartado 2 de los [apuntes de Samba como servidor independiente](./samba_standalone.md): el servidor `lserver1` (`172.16.10.254`), que pasa de servidor independiente a controlador de dominio, y el cliente `lclient1` (`172.16.10.150`), que se une al dominio. Los datos del dominio son:
 
 | Dato | Valor |
 |---|---|
@@ -133,7 +133,7 @@ flowchart TB
 | 12. Cuotas de usuario | Servidor | 11 |
 | 13. Scripts de inicio de sesión | Cliente | 12 |
 
-> **Recuerda:** La prioridad de permisos del apartado 3 del [documento 05](./05_samba_standalone.md) sigue vigente: sistema de ficheros del servidor, configuración de Samba y montaje del cliente, en ese orden. La diferencia es que aquí la primera capa incluye también las **ACL** del sistema de ficheros, que se consultan con `getfacl` (apartado 8).
+> **Recuerda:** La prioridad de permisos del apartado 3 de los [apuntes de Samba como servidor independiente](./samba_standalone.md) sigue vigente: sistema de ficheros del servidor, configuración de Samba y montaje del cliente, en ese orden. La diferencia es que aquí la primera capa incluye también las **ACL** del sistema de ficheros, que se consultan con `getfacl` (apartado 8).
 
 ---
 
@@ -161,7 +161,7 @@ MS Name/IP address         Stratum Poll Reach LastRx Last sample
 | `allow 172.16.10.0/24` | Permite que los equipos de la red del laboratorio pidan la hora a este servidor. |
 | `chronyc sources` | Muestra los servidores de hora; el marcado con `^*` es con el que está sincronizado. |
 
-> **Nota:** El escenario original usa el paquete `ntp` (`ntpsec`). Aquí se sustituye por **chrony**, que es el demonio que recomienda hoy la documentación de Samba y el que se trata en la práctica del apartado 3 del [documento 30](../apuntes/30_Localizacion_e_internacionalizacion.md) de los apuntes. Una vez aprovisionado el dominio se le añadirá la firma de respuestas para los clientes Windows (apartado 4.3).
+> **Nota:** El escenario original usa el paquete `ntp` (`ntpsec`). Aquí se sustituye por **chrony**, que es el demonio que recomienda hoy la documentación de Samba y el que se trata en la práctica del apartado 3 del [documento 30](../../apuntes/30_Localizacion_e_internacionalizacion.md) de los apuntes. Una vez aprovisionado el dominio se le añadirá la firma de respuestas para los clientes Windows (apartado 4.3).
 
 ### 3.2 Nombre del equipo (FQDN)
 
@@ -177,11 +177,11 @@ root@lserver1:~# hostname -d
 ies.local
 ```
 
-El instalador de Debian asocia el nombre del equipo a la dirección `127.0.1.1` en `/etc/hosts` ([documento 31](../apuntes/31_Configuracion_de_red.md)). En un controlador de dominio esa línea debe **eliminarse**: si el nombre del servidor se resolviera a `127.0.1.1`, Samba registraría en el DNS del dominio una dirección que ningún otro equipo puede alcanzar.
+El instalador de Debian asocia el nombre del equipo a la dirección `127.0.1.1` en `/etc/hosts` ([documento 31](../../apuntes/31_Configuracion_de_red.md)). En un controlador de dominio esa línea debe **eliminarse**: si el nombre del servidor se resolviera a `127.0.1.1`, Samba registraría en el DNS del dominio una dirección que ningún otro equipo puede alcanzar.
 
 > **Nota:** El escenario original escribe el FQDN completo en `/etc/hostname`. La documentación de Samba recomienda, en cambio, dejar en `/etc/hostname` el nombre corto y que el FQDN se obtenga de `/etc/hosts`, como se hace aquí. Lo importante es que `hostname -f` devuelva el FQDN y `hostname -d` el dominio.
 
-El servidor debe tener además una **IP fija** (`172.16.10.254`), configurada en `/etc/network/interfaces` como en el apartado 14 del [documento 05](./05_samba_standalone.md). De momento, `/etc/resolv.conf` sigue apuntando a un DNS externo: al aprovisionar el dominio, Samba lo tomará como el servidor al que reenviar las consultas que no sean del dominio.
+El servidor debe tener además una **IP fija** (`172.16.10.254`), configurada en `/etc/network/interfaces` como en el apartado 14 de los [apuntes de Samba como servidor independiente](./samba_standalone.md). De momento, `/etc/resolv.conf` sigue apuntando a un DNS externo: al aprovisionar el dominio, Samba lo tomará como el servidor al que reenviar las consultas que no sean del dominio.
 
 ```bash
 root@lserver1:~# cat /etc/resolv.conf
@@ -206,7 +206,7 @@ root@lserver1:~# find /var/lib/samba /var/cache/samba \( -name '*.tdb' -o -name 
 | `apt -y purge dnsmasq` | Elimina el servidor DNS y DHCP `dnsmasq`, si estuviera instalado. |
 | `apt -y purge samba` | Elimina el Samba del servidor independiente. |
 | `mv ... smb.conf.standalone.server` | Guarda la configuración anterior: el aprovisionamiento se niega a continuar si ya existe un `smb.conf`. |
-| `find ... -delete` | Borra las bases de datos que dejó el servidor independiente ([documento 17](../apuntes/17_Comando_find.md)). Si quedaran, el aprovisionamiento podría fallar o mezclarse con datos antiguos. |
+| `find ... -delete` | Borra las bases de datos que dejó el servidor independiente ([documento 17](../../apuntes/17_Comando_find.md)). Si quedaran, el aprovisionamiento podría fallar o mezclarse con datos antiguos. |
 
 > **Importante:** Con las bases de datos se borran también los usuarios de Samba del servidor independiente (`ana`, `xurxo`, `usuario`). El dominio tendrá su propia base de datos de usuarios, que empieza vacía salvo por las cuentas predefinidas.
 
@@ -283,7 +283,7 @@ root@lserver1:~# systemctl status samba-ad-dc
      Active: active (running) since lun 2026-10-06 13:05:12 CEST; 4s ago
 ```
 
-> **Nota:** El escenario original solo **para** `smbd` y `nmbd`. Aquí además se **enmascaran** ([documento 29](../apuntes/29_Iniciadores_del_sistema_SysVinit_Systemd_Upstart.md) y [tarea 4.2](../apuntes/tareas/tarea4.2/4.2_tarea.md)), igual que `winbind`, para que ningún reinicio ni actualización de paquetes los vuelva a arrancar: ocuparían los mismos puertos que `samba-ad-dc` y el controlador de dominio fallaría. El servicio `winbind` independiente sobra porque `samba-ad-dc` ya incluye su propio `winbindd`.
+> **Nota:** El escenario original solo **para** `smbd` y `nmbd`. Aquí además se **enmascaran** ([documento 29](../../apuntes/29_Iniciadores_del_sistema_SysVinit_Systemd_Upstart.md) y [tarea 4.2](../../apuntes/tareas/tarea4.2/4.2_tarea.md)), igual que `winbind`, para que ningún reinicio ni actualización de paquetes los vuelva a arrancar: ocuparían los mismos puertos que `samba-ad-dc` y el controlador de dominio fallaría. El servicio `winbind` independiente sobra porque `samba-ad-dc` ya incluye su propio `winbindd`.
 
 | Servidor independiente: `smbd` y `nmbd` | Controlador de dominio: `samba-ad-dc` |
 |---|---|
@@ -327,7 +327,7 @@ www.debian.org has address 151.101.134.132
 | `lserver1.ies.local` (`A`) | La dirección IP del controlador de dominio. |
 | `www.debian.org` (`A`) | Un nombre de fuera del dominio: comprueba que el reenvío al DNS externo (`dns forwarder`) funciona. |
 
-> **Nota:** El escenario original escribe en `resolv.conf` tanto `domain ies.local` como `search ies.local`, pero son directivas excluyentes y solo vale la última (apartado 14.1 del [documento 05](./05_samba_standalone.md)). Basta con `search`. Como el servidor tiene IP fija, nada sobrescribirá este fichero; si estuviera instalado el paquete `resolvconf`, habría que indicar estos valores con `dns-nameservers` y `dns-search` en `/etc/network/interfaces`.
+> **Nota:** El escenario original escribe en `resolv.conf` tanto `domain ies.local` como `search ies.local`, pero son directivas excluyentes y solo vale la última (apartado 14.1 de los [apuntes de Samba como servidor independiente](./samba_standalone.md)). Basta con `search`. Como el servidor tiene IP fija, nada sobrescribirá este fichero; si estuviera instalado el paquete `resolvconf`, habría que indicar estos valores con `dns-nameservers` y `dns-search` en `/etc/network/interfaces`.
 
 ### 4.5 Comprobación de Kerberos
 
@@ -384,7 +384,7 @@ El aprovisionamiento genera un `smb.conf` nuevo y mucho más corto que el de un 
 | `path = /var/lib/samba/sysvol` | Carpeta real del recurso `[sysvol]`. |
 | `path = /var/lib/samba/sysvol/ies.local/scripts` | Carpeta real del recurso `[netlogon]`. |
 
-> **Nota:** La sintaxis del fichero es la misma que en el [documento 05](./05_samba_standalone.md): `#` para comentarios, `testparm` para comprobarlo y `man 5 smb.conf`, `man 7 samba` y `man 8 samba` como documentación.
+> **Nota:** La sintaxis del fichero es la misma que en los [apuntes de Samba como servidor independiente](./samba_standalone.md): `#` para comentarios, `testparm` para comprobarlo y `man 5 smb.conf`, `man 7 samba` y `man 8 samba` como documentación.
 
 ---
 
@@ -404,7 +404,7 @@ Así, `OU=usuarios,OU=ies,DC=ies,DC=local` es la unidad organizativa `usuarios`,
 
 ### 5.2 ldb-tools y ficheros LDIF
 
-El paquete **`ldb-tools`** ofrece las órdenes para administrar los datos del directorio. Funcionan con ficheros LDIF y tienen una sintaxis parecida a sus equivalentes de OpenLDAP (paquete `ldap-utils`, [documento 01](./01_ldap-slapd.md) de esta carpeta):
+El paquete **`ldb-tools`** ofrece las órdenes para administrar los datos del directorio. Funcionan con ficheros LDIF y tienen una sintaxis parecida a sus equivalentes de OpenLDAP (paquete `ldap-utils`, [documento 01](../01_ldap-slapd.md) de esta carpeta):
 
 | Orden | Acción | Equivalente en `ldap-utils` |
 |---|---|---|
@@ -478,7 +478,7 @@ root@lserver1:~# ldbmodify -H ldap://localhost -UAdministrator%abc123. delete-OU
 
 ### 6.1 Atributos Unix (RFC 2307) de los grupos del dominio
 
-Para que un usuario del dominio tenga en Linux **el mismo UID y GID en todos los equipos**, esos números se guardan en el propio directorio, en los atributos `uidNumber` y `gidNumber` definidos por la norma RFC 2307. Es lo que se activó con `--use-rfc2307` al aprovisionar. Tener los mismos números en todas partes es imprescindible para que la propiedad de los ficheros sea coherente, por ejemplo en recursos compartidos o con NFS ([documento 02](./02_NFS.md)).
+Para que un usuario del dominio tenga en Linux **el mismo UID y GID en todos los equipos**, esos números se guardan en el propio directorio, en los atributos `uidNumber` y `gidNumber` definidos por la norma RFC 2307. Es lo que se activó con `--use-rfc2307` al aprovisionar. Tener los mismos números en todas partes es imprescindible para que la propiedad de los ficheros sea coherente, por ejemplo en recursos compartidos o con NFS ([documento 02](../02_NFS.md)).
 
 Los usuarios y grupos que se crean con `samba-tool` reciben sus números al crearlos, pero los **grupos predefinidos** del dominio no tienen `gidNumber`. Dos de ellos lo necesitan:
 
@@ -721,7 +721,7 @@ uid=11000(anxo) gid=12001(domain users) grupos=12001(domain users),10001(g-alumn
 
 ### 7.1 De pbis-open a winbind
 
-El escenario original une los clientes al dominio con **pbis-open** (antes *Likewise Open*), de BeyondTrust. Ese proyecto está **abandonado**: su repositorio está archivado y no tiene versiones para las distribuciones actuales. En estos apuntes se sustituye por **winbind**, la herramienta del propio proyecto Samba, que es también la que usa la serie [Active-Directory-Samba](./Active-Directory-Samba/) para los clientes Ubuntu. Cada ajuste de pbis-open tiene su equivalente:
+El escenario original une los clientes al dominio con **pbis-open** (antes *Likewise Open*), de BeyondTrust. Ese proyecto está **abandonado**: su repositorio está archivado y no tiene versiones para las distribuciones actuales. En estos apuntes se sustituye por **winbind**, la herramienta del propio proyecto Samba, que es también la que usa la serie [Active-Directory-Samba](../Active-Directory-Samba/) para los clientes Ubuntu. Cada ajuste de pbis-open tiene su equivalente:
 
 | pbis-open (escenario original) | winbind (estos apuntes) |
 |---|---|
@@ -830,7 +830,7 @@ f_main
 | Función | Qué hace |
 |---|---|
 | `f_NTP` | Instala chrony, desactiva los servidores de hora de Debian y usa como única fuente el controlador de dominio. |
-| `f_DNS` | Desactiva NetworkManager, que es incompatible con `/etc/network/interfaces` (apartado 14.2 del [documento 05](./05_samba_standalone.md)), configura la IP fija y pone el controlador de dominio como DNS. Baja la tarjeta **antes** de cambiar su configuración, para que se detenga el cliente DHCP que la gestionaba. |
+| `f_DNS` | Desactiva NetworkManager, que es incompatible con `/etc/network/interfaces` (apartado 14.2 de los [apuntes de Samba como servidor independiente](./samba_standalone.md)), configura la IP fija y pone el controlador de dominio como DNS. Baja la tarjeta **antes** de cambiar su configuración, para que se detenga el cliente DHCP que la gestionaba. |
 | `f_modify_hostname` | Fija el nombre corto, asocia el FQDN a la IP real y comprueba que `hostname -f` es correcto; si no, devuelve el código `55` y el *script* se detiene. |
 | `f_install_winbind` | Instala winbind, sus módulos NSS y PAM y las herramientas de Kerberos. |
 | `f_config_winbind` | Escribe la configuración de Kerberos y de Samba, y activa la creación automática de la carpeta personal. |
@@ -914,7 +914,7 @@ brais : domain users g-profesores g-usuarios
 
 ### 8.1 Preparación de los arrays y carpetas
 
-Los recursos compartidos del dominio se alojan en los arrays que se crearon en el apartado 13 del [documento 05](./05_samba_standalone.md): `/dev/md5` (RAID5) para las carpetas de los usuarios y `/dev/md0` (RAID0) para la carpeta temporal. Si no se han creado aún, hay que hacerlo antes de seguir.
+Los recursos compartidos del dominio se alojan en los arrays que se crearon en el apartado 13 de los [apuntes de Samba como servidor independiente](./samba_standalone.md): `/dev/md5` (RAID5) para las carpetas de los usuarios y `/dev/md0` (RAID0) para la carpeta temporal. Si no se han creado aún, hay que hacerlo antes de seguir.
 
 ```bash
 root@lserver1:~# findmnt /mnt/md5 && findmnt /mnt/md0
@@ -938,7 +938,7 @@ root@lserver1:~# tree -a /mnt/md5 /mnt/md0
 6 directories, 0 files
 ```
 
-El `rm -r` borra las carpetas de prueba que se crearon al comprobar los arrays en el [documento 05](./05_samba_standalone.md). El grupo propietario y los permisos de las carpetas se asignan en el apartado 8.4, una vez cumplidos los requisitos de las ACL.
+El `rm -r` borra las carpetas de prueba que se crearon al comprobar los arrays en los [apuntes de Samba como servidor independiente](./samba_standalone.md). El grupo propietario y los permisos de las carpetas se asignan en el apartado 8.4, una vez cumplidos los requisitos de las ACL.
 
 ### 8.2 Privilegio SeDiskOperatorPrivilege
 
@@ -988,7 +988,7 @@ root@lserver1:~# testparm -sv 2>/dev/null | grep -m1 'vfs objects'
 
 **3. GID de `Domain Admins`.** El grupo que va a ser propietario de las carpetas necesita un `gidNumber`. Ya se le asignó el `12000` en el apartado 6.1.
 
-> **Nota:** En un controlador de dominio, la documentación de Samba indica que los recursos compartidos deben gestionarse con **ACL extendidas** (las ACL de Windows, que se guardan con `acl_xattr`) y no con las ACL POSIX de Linux. Las órdenes `setfacl` del apartado siguiente funcionan, porque el núcleo de Linux aplica igualmente los permisos del sistema de ficheros, pero si hay clientes Windows lo recomendable es administrar los permisos desde Windows con RSAT (documentos [06](./Active-Directory-Samba/06_rsat_administrar_servidor_samba.md) y [09](./Active-Directory-Samba/09_recurso_compartido.md) de la serie [Active-Directory-Samba](./Active-Directory-Samba/)).
+> **Nota:** En un controlador de dominio, la documentación de Samba indica que los recursos compartidos deben gestionarse con **ACL extendidas** (las ACL de Windows, que se guardan con `acl_xattr`) y no con las ACL POSIX de Linux. Las órdenes `setfacl` del apartado siguiente funcionan, porque el núcleo de Linux aplica igualmente los permisos del sistema de ficheros, pero si hay clientes Windows lo recomendable es administrar los permisos desde Windows con RSAT (documentos [06](../Active-Directory-Samba/06_rsat_administrar_servidor_samba.md) y [09](../Active-Directory-Samba/09_recurso_compartido.md) de la serie [Active-Directory-Samba](../Active-Directory-Samba/)).
 
 ### 8.4 ACL de los recursos [usuarios] y [temporal]
 
@@ -1104,12 +1104,12 @@ Se añaden las dos secciones al final de `/etc/samba/smb.conf` del servidor:
 
 | Directiva | Significado |
 |---|---|
-| `force create mode = 0600` | Todo fichero nuevo tendrá **como mínimo** permisos `rw- --- ---` (apartado 7.1 del [documento 05](./05_samba_standalone.md)). |
+| `force create mode = 0600` | Todo fichero nuevo tendrá **como mínimo** permisos `rw- --- ---` (apartado 7.1 de los [apuntes de Samba como servidor independiente](./samba_standalone.md)). |
 | `force directory mode = 0700` | Todo directorio nuevo tendrá como mínimo permisos `rwx --- ---`. |
 | `create mask = 0660` | Permisos **máximos** de los ficheros nuevos en `[temporal]` (`rw- rw- ---`). |
 | `directory mask = 0770` | Permisos máximos de los directorios nuevos en `[temporal]` (`rwx rwx ---`). |
 
-> **Advertencia:** En un controlador de dominio **no debe llamarse `homes`** a un recurso, porque Samba trata ese nombre de forma especial (apartado 7.1 del [documento 05](./05_samba_standalone.md)) y no funciona igual que en un servidor independiente. Por eso las carpetas de los usuarios se comparten como `[usuarios]`. Para que los usuarios de Windows tengan su carpeta y su perfil en el servidor, la opción adecuada son los **perfiles móviles** (*roaming profiles*), relacionados con el [documento 03](./03_perfiles_moviles.md) de esta carpeta.
+> **Advertencia:** En un controlador de dominio **no debe llamarse `homes`** a un recurso, porque Samba trata ese nombre de forma especial (apartado 7.1 de los [apuntes de Samba como servidor independiente](./samba_standalone.md)) y no funciona igual que en un servidor independiente. Por eso las carpetas de los usuarios se comparten como `[usuarios]`. Para que los usuarios de Windows tengan su carpeta y su perfil en el servidor, la opción adecuada son los **perfiles móviles** (*roaming profiles*), relacionados con el [documento 03](../03_perfiles_moviles.md) de *Sistemas operativos en red*.
 
 ```bash
 root@lserver1:~# testparm
@@ -1122,7 +1122,7 @@ root@lserver1:~# smbcontrol all reload-config
 
 ## 9. Tarea programada: vaciar [temporal] cada día
 
-El recurso `[temporal]` debe vaciarse todos los días. Se programa en el `crontab` del sistema ([documento 35](../apuntes/35_Cron_y_at.md)):
+El recurso `[temporal]` debe vaciarse todos los días. Se programa en el `crontab` del sistema ([documento 35](../../apuntes/35_Cron_y_at.md)):
 
 ```bash
 root@lserver1:~# echo '@daily root rm -rf /mnt/md0/temporal/*' >> /etc/crontab
@@ -1136,7 +1136,7 @@ root@lserver1:~# echo '@daily root rm -rf /mnt/md0/temporal/*' >> /etc/crontab
 
 ## 10. Montaje de recursos al iniciar sesión (libpam-mount)
 
-En el cliente, cada usuario del dominio debe tener montados automáticamente los recursos que le corresponden al iniciar sesión, y desmontados al cerrarla. Se usa `libpam-mount`, igual que en el apartado 11.4 del [documento 05](./05_samba_standalone.md), con una diferencia importante: los usuarios del dominio **no tienen que existir en el cliente** como usuarios locales, porque winbind los aporta.
+En el cliente, cada usuario del dominio debe tener montados automáticamente los recursos que le corresponden al iniciar sesión, y desmontados al cerrarla. Se usa `libpam-mount`, igual que en el apartado 11.4 de los [apuntes de Samba como servidor independiente](./samba_standalone.md), con una diferencia importante: los usuarios del dominio **no tienen que existir en el cliente** como usuarios locales, porque winbind los aporta.
 
 ```bash
 root@lclient1:~# apt -y install libpam-mount cifs-utils
@@ -1166,7 +1166,7 @@ La carpeta personal de los usuarios ya es `/home/IES/<usuario>`, gracias a `temp
 
 `sgrp` limita cada volumen a los miembros de un grupo **del dominio** (sea principal o secundario), y `path` combina el nombre del recurso con una subcarpeta: `usuarios/alumnos/anxo` es la carpeta `alumnos/anxo` dentro del recurso `[usuarios]`. Si la carpeta de montaje no existe, `pam_mount` la crea.
 
-> **Nota:** Como se explicó en el [documento 05](./05_samba_standalone.md), la orden de montaje CIFS de `pam_mount` ya incluye por defecto `uid` y `gid` del usuario que inicia sesión. Por eso los ficheros aparecen a su nombre en los tres volúmenes, y el `uid=%(USER)` del segundo es redundante.
+> **Nota:** Como se explicó en los [apuntes de Samba como servidor independiente](./samba_standalone.md), la orden de montaje CIFS de `pam_mount` ya incluye por defecto `uid` y `gid` del usuario que inicia sesión. Por eso los ficheros aparecen a su nombre en los tres volúmenes, y el `uid=%(USER)` del segundo es redundante.
 
 > **Importante:** `pam_mount` monta los recursos con la contraseña que el usuario escribe al iniciar sesión, que es su contraseña del dominio. Si un usuario inicia sesión **sin** escribirla, por ejemplo por SSH con clave pública, no se montará nada. Si hay que cambiar la contraseña de un usuario desde el servidor, se hace con `samba-tool user setpassword anxo --newpassword=...`; en un controlador de dominio no se usa `smbpasswd`.
 
@@ -1266,4 +1266,4 @@ total 0
 
 ## 13. Apéndice: configuración de red
 
-La configuración de red que necesita el escenario está en el apartado 14 del [documento 05](./05_samba_standalone.md), y la configuración de red de Debian se trata en detalle en el [documento 31](../apuntes/31_Configuracion_de_red.md) de los apuntes.
+La configuración de red que necesita el escenario está en el apartado 14 de los [apuntes de Samba como servidor independiente](./samba_standalone.md), y la configuración de red de Debian se trata en detalle en el [documento 31](../../apuntes/31_Configuracion_de_red.md) de los apuntes.

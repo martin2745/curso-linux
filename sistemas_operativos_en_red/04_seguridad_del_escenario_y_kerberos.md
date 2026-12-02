@@ -345,7 +345,7 @@ A lo largo de esta unidad y de la anterior hemos ido montando por separado las p
 - **OpenLDAP** para centralizar las identidades ([documento 01](./01_ldap-slapd.md)).
 - **NFS** para compartir los directorios y ofrecer perfiles móviles ([documentos 02](./02_NFS.md) y [03](./03_perfiles_moviles.md)).
 - **Kerberos** para autenticar de forma fuerte y cerrar la debilidad de la suplantación de UID (este documento).
-- **Samba** para compartir recursos con equipos Windows ([documento 05](./05_samba_standalone.md)).
+- **Samba** para compartir recursos con equipos Windows ([documento 05](./05_samba.md)).
 
 Cada servicio resuelve su parte, pero **integrarlos y mantenerlos coordinados es laborioso**: hay que configurar LDAP, después Kerberos, sincronizar ambos, ajustar SSSD, PAM y NSS en cada cliente… y aun así seguimos teniendo, como se vio en la práctica de Samba, el problema de que la contraseña de Samba es independiente de la del sistema.
 
@@ -386,7 +386,7 @@ flowchart TB
 
 Haber montado cada servicio por separado tiene un enorme valor: permite **entender qué hace cada pieza por dentro**. Cuando después se administra un controlador de dominio, ya no es una caja negra, porque se sabe que ahí dentro hay un LDAP guardando los usuarios, un Kerberos emitiendo tickets y un Samba sirviendo los ficheros.
 
-> **Nota:** La instalación de un controlador de dominio con Samba se desarrolla en el [documento 06](./06_samba_ad_dc.md), y la de Active Directory con Windows Server es el contenido de las siguientes unidades del módulo. Llegarás a ellas sabiendo ya qué ocurre en este escenario, porque habrás construido a mano cada una de las piezas que el dominio integra.
+> **Nota:** La instalación de un controlador de dominio con Samba se desarrolla en los [apuntes de ampliación de Samba como controlador de dominio](./ampliacion/samba_ad_dc.md), y la de Active Directory con Windows Server es el contenido de las siguientes unidades del módulo. Llegarás a ellas sabiendo ya qué ocurre en este escenario, porque habrás construido a mano cada una de las piezas que el dominio integra.
 
 ---
 

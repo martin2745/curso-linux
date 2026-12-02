@@ -50,7 +50,7 @@ flowchart LR
     end
 ```
 
-Las cuotas se usan sobre todo en servidores compartidos: las carpetas personales de un centro educativo o de una empresa, un servidor de ficheros (como el de Samba del [documento 06 de *Sistemas operativos en red*](../sistemas_operativos_en_red/06_samba_ad_dc.md)), o un servidor de alojamiento web donde cada cliente tiene contratado un espacio concreto.
+Las cuotas se usan sobre todo en servidores compartidos: las carpetas personales de un centro educativo o de una empresa, un servidor de ficheros (como el de Samba del [apuntes de Samba como controlador de dominio](../sistemas_operativos_en_red/ampliacion/samba_ad_dc.md)), o un servidor de alojamiento web donde cada cliente tiene contratado un espacio concreto.
 
 > **Nota:** Las cuotas complementan la separación en particiones del apartado 15 del documento 01. Una partición separada impide que `/home` llene todo el disco; las cuotas impiden, además, que **un usuario** llene `/home` a costa de los demás.
 
@@ -482,7 +482,7 @@ root@debian:~# rm /srv/cuotas.img
 
 ## 7. El método clásico: quotacheck y ficheros de cuotas
 
-El método clásico no necesita la función `quota` de ext4: las cuotas se guardan en dos ficheros, `aquota.user` y `aquota.group`, en la raíz del sistema de ficheros. Es el que aparece en mucha documentación, en exámenes y en el apartado de cuotas del [documento 06 de *Sistemas operativos en red*](../sistemas_operativos_en_red/06_samba_ad_dc.md). Sobre un sistema de ficheros creado **sin** `-O quota`, los pasos son:
+El método clásico no necesita la función `quota` de ext4: las cuotas se guardan en dos ficheros, `aquota.user` y `aquota.group`, en la raíz del sistema de ficheros. Es el que aparece en mucha documentación, en exámenes y en el apartado de cuotas del [apuntes de Samba como controlador de dominio](../sistemas_operativos_en_red/ampliacion/samba_ad_dc.md). Sobre un sistema de ficheros creado **sin** `-O quota`, los pasos son:
 
 ```bash
 root@debian:~# fallocate -l 1G /srv/clasico.img

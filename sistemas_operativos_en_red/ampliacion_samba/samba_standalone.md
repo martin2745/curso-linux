@@ -1,6 +1,6 @@
 # Samba como servidor independiente (standalone) en Debian
 
-> **Nota sobre autoría y licencia:** Estos apuntes son una adaptación al castellano, ampliada y actualizada a Debian 13, de la *Cheat-Sheet: Samba4 Debian GNU/Linux - Escenario Server Standalone* de **Ricardo Feijoo Costa** ([repoEDU-CCbySA](https://ricardofc.github.io/repoEDU-CCbySA/)), publicada bajo licencia [Creative Commons Reconocimiento-CompartirIgual 4.0 (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/deed.es). Por ese motivo, **este documento se distribuye también bajo la licencia CC BY-SA 4.0**, a diferencia del resto del repositorio. La continuación de estos apuntes, con Samba como controlador de dominio, está en el [documento 06](./06_samba_ad_dc.md).
+> **Nota sobre autoría y licencia:** Estos apuntes son una adaptación al castellano, ampliada y actualizada a Debian 13, de la *Cheat-Sheet: Samba4 Debian GNU/Linux - Escenario Server Standalone* de **Ricardo Feijoo Costa** ([repoEDU-CCbySA](https://ricardofc.github.io/repoEDU-CCbySA/)), publicada bajo licencia [Creative Commons Reconocimiento-CompartirIgual 4.0 (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/deed.es). Por ese motivo, **este documento se distribuye también bajo la licencia CC BY-SA 4.0**, a diferencia del resto del repositorio. La continuación de estos apuntes está en los [apuntes de Samba como controlador de dominio](./samba_ad_dc.md).
 
 ## Índice
 
@@ -51,11 +51,11 @@ Samba puede funcionar en varios modos, que se eligen con la directiva `server ro
 | `member server` | Miembro de un dominio: comparte recursos, pero quien valida a los usuarios es el controlador de dominio. |
 | `classic primary domain controller` | Controlador de dominio al estilo de Windows NT4. Obsoleto. |
 | `classic backup domain controller` | Controlador de reserva al estilo de Windows NT4. Obsoleto. |
-| `active directory domain controller` | Controlador de dominio Active Directory ([documento 06](./06_samba_ad_dc.md)). |
+| `active directory domain controller` | Controlador de dominio Active Directory ([apuntes de Samba como controlador de dominio](./samba_ad_dc.md)). |
 
 En un servidor independiente, cada usuario que quiera acceder a un recurso necesita una cuenta en el **propio servidor**. Es la configuración adecuada para una red pequeña o un grupo de trabajo, sin necesidad de montar un dominio.
 
-> **Nota:** Samba y NFS ([documento 02](./02_NFS.md)) sirven para lo mismo, compartir carpetas en red, pero tienen orígenes distintos. NFS es el protocolo natural entre sistemas Linux y Unix, mientras que Samba es la opción cuando hay equipos Windows en la red o cuando se quiere que cada acceso se valide con usuario y contraseña.
+> **Nota:** Samba y NFS ([documento 02](../02_NFS.md)) sirven para lo mismo, compartir carpetas en red, pero tienen orígenes distintos. NFS es el protocolo natural entre sistemas Linux y Unix, mientras que Samba es la opción cuando hay equipos Windows en la red o cuando se quiere que cada acceso se valide con usuario y contraseña.
 
 ---
 
@@ -113,7 +113,7 @@ Network:        172.16.10.0/24
 
 > **Advertencia:** Las IP fijas del servidor y del cliente están **dentro del rango del DHCP** de VirtualBox. Como el DHCP suele repartir las direcciones desde la `.4` hacia arriba, en un laboratorio pequeño no llegan a chocar, pero si se quiere evitar del todo el riesgo se puede desactivar el DHCP de la red (`VBoxManage natnetwork modify --netname LinuxNatNetwork --dhcp off`) y usar solo IP fijas.
 
-> **Nota:** El escenario original usa nombres de interfaz del tipo `eth0`. En Debian 13 sobre VirtualBox, la primera tarjeta de red se llama normalmente `enp0s3`; se comprueba con `ip a` ([documento 31](../apuntes/31_Configuracion_de_red.md)). Las credenciales `abc123.` son solo para el laboratorio.
+> **Nota:** El escenario original usa nombres de interfaz del tipo `eth0`. En Debian 13 sobre VirtualBox, la primera tarjeta de red se llama normalmente `enp0s3`; se comprueba con `ip a` ([documento 31](../../apuntes/31_Configuracion_de_red.md)). Las credenciales `abc123.` son solo para el laboratorio.
 
 ---
 
@@ -155,7 +155,7 @@ Version 4.22.11-Debian-4.22.11+dfsg-0+deb13u1
 | `dpkg -l samba ; [ $? -ne 0 ] && ...` | `dpkg -l` devuelve un código distinto de `0` si el paquete no aparece en la base de datos de `dpkg`. Solo en ese caso se actualizan los repositorios y se instala Samba. |
 | `smbd -V` | Muestra la versión de Samba instalada. |
 
-> **Nota:** `apt install` no vuelve a instalar un paquete que ya está instalado, así que el `if` es más una buena costumbre de *scripting* que una necesidad. Ojo con un detalle: `dpkg -l` también devuelve `0` para un paquete **eliminado pero no purgado** (estado `rc`, [documento 27](../apuntes/27_Gestion_de_paquetes.md)), así que en ese caso no lo reinstalaría. Para comprobar si está realmente instalado, `dpkg -s samba` es más preciso.
+> **Nota:** `apt install` no vuelve a instalar un paquete que ya está instalado, así que el `if` es más una buena costumbre de *scripting* que una necesidad. Ojo con un detalle: `dpkg -l` también devuelve `0` para un paquete **eliminado pero no purgado** (estado `rc`, [documento 27](../../apuntes/27_Gestion_de_paquetes.md)), así que en ese caso no lo reinstalaría. Para comprobar si está realmente instalado, `dpkg -s samba` es más preciso.
 
 ---
 
@@ -192,7 +192,7 @@ root@lserver1:~# apt -y install moreutils
 root@lserver1:~# grep -vE '^#|^;' /etc/samba/smb.conf | sed -e '/^$/d' | sponge /etc/samba/smb.conf
 ```
 
-> **Nota:** `grep -vE '^#|^;'` elimina las líneas que empiezan por `#` o `;`, y `sed -e '/^$/d'` borra las líneas vacías. El resultado no puede redirigirse con `>` sobre el propio `smb.conf`, porque el shell vaciaría el fichero antes de que `grep` llegara a leerlo ([documento 10](../apuntes/10_Redirecciones.md)). **`sponge`**, del paquete `moreutils`, resuelve el problema: primero «absorbe» toda la entrada y solo al final escribe el fichero.
+> **Nota:** `grep -vE '^#|^;'` elimina las líneas que empiezan por `#` o `;`, y `sed -e '/^$/d'` borra las líneas vacías. El resultado no puede redirigirse con `>` sobre el propio `smb.conf`, porque el shell vaciaría el fichero antes de que `grep` llegara a leerlo ([documento 10](../../apuntes/10_Redirecciones.md)). **`sponge`**, del paquete `moreutils`, resuelve el problema: primero «absorbe» toda la entrada y solo al final escribe el fichero.
 
 En las directivas de `smb.conf` se pueden usar **variables** que Samba sustituye en cada conexión:
 
@@ -227,7 +227,7 @@ Estas son las directivas de la sección `[global]` que trae la configuración de
 | `map to guest = bad user` | Si alguien se conecta con un nombre de usuario **que no existe**, se le trata como invitado (acceso anónimo). Un usuario existente con contraseña incorrecta sigue siendo rechazado. |
 | `usershare allow guests = yes` | Los usuarios del sistema pueden crear sus propios recursos compartidos (*usershares*) con acceso de invitados. |
 
-> **Nota:** Para convertir el servidor en controlador de dominio, el rol no se cambia a mano en este fichero, sino con la orden `samba-tool domain provision`, que genera una configuración nueva. Es el punto de partida del [documento 06](./06_samba_ad_dc.md).
+> **Nota:** Para convertir el servidor en controlador de dominio, el rol no se cambia a mano en este fichero, sino con la orden `samba-tool domain provision`, que genera una configuración nueva. Es el punto de partida de los [apuntes de Samba como controlador de dominio](./samba_ad_dc.md).
 
 ---
 
@@ -385,7 +385,7 @@ tcp   LISTEN 0  50       0.0.0.0:445  0.0.0.0:*  users:(("smbd",pid=830,fd=27))
 tcp   LISTEN 0  50       0.0.0.0:139  0.0.0.0:*  users:(("smbd",pid=830,fd=28))
 ```
 
-> **Nota:** Al instalar Samba en Debian, el servicio del controlador de dominio (`samba-ad-dc`) queda desactivado y se usan `smbd` y `nmbd`. Cuando Samba se convierte en controlador de dominio ocurre lo contrario: se paran `smbd` y `nmbd` y se activa `samba-ad-dc`, tal como se explica en el [documento 06](./06_samba_ad_dc.md).
+> **Nota:** Al instalar Samba en Debian, el servicio del controlador de dominio (`samba-ad-dc`) queda desactivado y se usan `smbd` y `nmbd`. Cuando Samba se convierte en controlador de dominio ocurre lo contrario: se paran `smbd` y `nmbd` y se activa `samba-ad-dc`, tal como se explica en los [apuntes de Samba como controlador de dominio](./samba_ad_dc.md).
 
 > **Nota:** Windows 10 y 11 ya no usan NetBIOS para descubrir equipos en la red, así que el servidor puede no aparecer en «Red» del Explorador, aunque se pueda acceder a él escribiendo `\\lserver1` o `\\172.16.10.254`. Para que aparezca hace falta un servicio de *WS-Discovery*, como el del paquete `wsdd2`.
 
@@ -453,7 +453,7 @@ La documentación está en `man 8 smbpasswd` (la orden) y `man 5 smbpasswd` (el 
 |---|---|
 | `pdbedit -L` | Lista los usuarios de Samba. `pdbedit` es la evolución de `smbpasswd`. |
 | `pdbedit -Lv` | Lo mismo, con todos los detalles de cada cuenta. |
-| `getent passwd && getent group` | Lista los usuarios y grupos del **sistema**, según las fuentes de `/etc/nsswitch.conf`. No incluye los de un dominio Samba salvo que se configure para ello ([documento 06](./06_samba_ad_dc.md)). |
+| `getent passwd && getent group` | Lista los usuarios y grupos del **sistema**, según las fuentes de `/etc/nsswitch.conf`. No incluye los de un dominio Samba salvo que se configure para ello ([apuntes de Samba como controlador de dominio](./samba_ad_dc.md)). |
 
 ```bash
 root@lserver1:~# pdbedit -L
@@ -793,7 +793,7 @@ Para probarla, se imprime una página de prueba desde `https://localhost:631/pri
 
 ## 13. Gestión de arrays de discos RAID5 y RAID0
 
-El servidor tiene cuatro discos de 10 GB (`sdb`, `sdc`, `sdd` y `sde`) además del disco del sistema (`sda`). Con ellos se crean dos arrays, que en el [documento 06](./06_samba_ad_dc.md) se usarán para alojar los recursos compartidos del dominio. La teoría de RAID y de `mdadm` está en el [documento 38](../apuntes/38_Raid_con_mdadm.md).
+El servidor tiene cuatro discos de 10 GB (`sdb`, `sdc`, `sdd` y `sde`) además del disco del sistema (`sda`). Con ellos se crean dos arrays, que en los [apuntes de Samba como controlador de dominio](./samba_ad_dc.md) se usarán para alojar los recursos compartidos del dominio. La teoría de RAID y de `mdadm` está en el [documento 38](../../apuntes/38_Raid_con_mdadm.md).
 
 Cada disco se divide en dos particiones, y cada array usa una partición de cada disco:
 
@@ -846,7 +846,7 @@ root@lserver1:~# reboot
 | `mdadm --examine --scan >> mdadm.conf` | Guarda la definición de los arrays para que se vuelvan a montar en cada arranque. |
 | `mkfs.ext4 -F -L` | Formatea cada array en ext4 y le pone una etiqueta. |
 | `UUID_MD5=$(...)` | Extrae el UUID del array. `lsblk` lo muestra en varias líneas (una por partición del array), y `sort -u` deja una sola. |
-| `echo "UUID=..." >> /etc/fstab` | Monta los arrays de forma permanente, identificados por su UUID ([documento 37](../apuntes/37_Particionado_con_fdisk_y_parted.md)). |
+| `echo "UUID=..." >> /etc/fstab` | Monta los arrays de forma permanente, identificados por su UUID ([documento 37](../../apuntes/37_Particionado_con_fdisk_y_parted.md)). |
 | `update-initramfs -u` | Actualiza el *initramfs* para que incluya la configuración de `mdadm` y los arrays se ensamblen al arrancar. |
 
 > **Nota:** Una forma más directa de obtener el UUID de un array es `blkid -s UUID -o value /dev/md5`, que devuelve solo el valor sin necesidad de filtrar.
@@ -865,7 +865,7 @@ root@lserver1:~# ls -lR /mnt/md5 /mnt/md0
 
 ## 14. Apéndice: configuración de red
 
-La configuración de red de Debian se trata en detalle en el [documento 31](../apuntes/31_Configuracion_de_red.md). Aquí se recoge lo que necesita el escenario y algunas funciones de `/etc/network/interfaces` que no aparecen en ese documento.
+La configuración de red de Debian se trata en detalle en el [documento 31](../../apuntes/31_Configuracion_de_red.md). Aquí se recoge lo que necesita el escenario y algunas funciones de `/etc/network/interfaces` que no aparecen en ese documento.
 
 ### 14.1 Configuración manual
 
