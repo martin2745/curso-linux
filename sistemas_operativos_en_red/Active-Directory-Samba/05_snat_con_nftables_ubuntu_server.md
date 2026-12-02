@@ -8,9 +8,10 @@
    - [¿Qué es NFTABLES?](#qué-es-nftables)
 2. [Configuración de Ubuntu Server para dar salida al exterior](#configuración-de-ubuntu-server-para-dar-salida-al-exterior)
 3. [Posibles problemas en Ubuntu Desktop](#posibles-problemas-en-ubuntu-desktop)
-   - [1. Contexto y Problemática](#1-contexto-y-problemática)
-   - [2. Conceptos Técnicos Clave](#2-conceptos-técnicos-clave)
-   - [3. Solución: El Script de Aprovisionamiento](#3-solución-el-script-de-aprovisionamiento)
+   - [1. Configurar la puerta de enlace predeterminada](#1-configurar-la-puerta-de-enlace-predeterminada)
+   - [2. Contexto y Problemática con Snap](#2-contexto-y-problemática-con-snap)
+   - [3. Conceptos Técnicos Clave](#3-conceptos-técnicos-clave)
+   - [4. Solución: El Script de Aprovisionamiento](#4-solución-el-script-de-aprovisionamiento)
 
 ---
 

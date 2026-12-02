@@ -2,45 +2,45 @@
 
 ## Índice
 
-1. [Introducción a Samba](#introducción-a-samba)
-2. [Modos de operación de Samba](#modos-de-operación-de-samba)
-   - 2.1 [Servidor independiente (Standalone)](#servidor-independiente-standalone)
-   - 2.2 [Miembro de dominio (Active Directory)](#miembro-de-dominio-active-directory)
-   - 2.3 [Comparativa de modos](#comparativa-de-modos)
-3. [Arquitectura y demonios de Samba](#arquitectura-y-demonios-de-samba)
-   - 3.1 [smbd](#smbd)
-   - 3.2 [nmbd](#nmbd)
-   - 3.3 [winbindd](#winbindd)
-   - 3.4 [Comprobar demonios y puertos](#comprobar-demonios-y-puertos)
-4. [El demonio samba](#el-demonio-samba)
-5. [Instalación de paquetes esenciales](#instalación-de-paquetes-esenciales)
-   - 5.1 [Paquete Samba principal](#paquete-samba-principal)
-   - 5.2 [Paquetes comunes](#paquetes-comunes)
-   - 5.3 [Paquetes cliente y verificación](#paquetes-cliente-y-verificación)
-6. [Configuración principal: smb.conf](#configuración-principal-smbconf)
-   - 6.1 [Estructura del archivo](#estructura-del-archivo)
-   - 6.2 [Sección \[global\]](#sección-global)
-   - 6.3 [Directivas clave](#directivas-clave)
-   - 6.4 [Validar la configuración con testparm](#validar-la-configuración-con-testparm)
-7. [Definición de recursos compartidos](#definición-de-recursos-compartidos)
-   - 7.1 [Configuración básica de un recurso](#configuración-básica-de-un-recurso)
-   - 7.2 [Control de acceso](#control-de-acceso)
-   - 7.3 [Permisos UNIX: create mask y directory mask](#permisos-unix-create-mask-y-directory-mask)
-   - 7.4 [Ejemplo completo de recurso](#ejemplo-completo-de-recurso)
-8. [Gestión de usuarios y seguridad](#gestión-de-usuarios-y-seguridad)
-   - 8.1 [Mapeo de usuarios (username map)](#mapeo-de-usuarios-username-map)
-   - 8.2 [Herramientas de gestión: smbpasswd y pdbedit](#herramientas-de-gestión-smbpasswd-y-pdbedit)
-9. [Herramientas de administración](#herramientas-de-administración)
-   - 9.1 [smbpasswd](#smbpasswd)
-   - 9.2 [testparm](#testparm)
-   - 9.3 [smbstatus](#smbstatus)
-   - 9.4 [smbcontrol](#smbcontrol)
-10. [Práctica completa paso a paso](#práctica-completa-paso-a-paso)
-11. [Resumen de comandos](#resumen-de-comandos)
+1. [Introducción a Samba](#1-introducción-a-samba)
+2. [Modos de operación de Samba](#2-modos-de-operación-de-samba)
+   - 2.1. [Servidor independiente (Standalone)](#21-servidor-independiente-standalone)
+   - 2.2. [Miembro de dominio (Active Directory)](#22-miembro-de-dominio-active-directory)
+   - 2.3. [Comparativa de modos](#23-comparativa-de-modos)
+3. [Arquitectura y demonios de Samba](#3-arquitectura-y-demonios-de-samba)
+   - 3.1. [smbd](#31-smbd)
+   - 3.2. [nmbd](#32-nmbd)
+   - 3.3. [winbindd](#33-winbindd)
+   - 3.4. [Comprobar demonios y puertos](#34-comprobar-demonios-y-puertos)
+4. [El demonio samba](#4-el-demonio-samba)
+5. [Instalación de paquetes esenciales](#5-instalación-de-paquetes-esenciales)
+   - 5.1. [Paquete Samba principal](#51-paquete-samba-principal)
+   - 5.2. [Paquetes comunes](#52-paquetes-comunes)
+   - 5.3. [Paquetes cliente y verificación](#53-paquetes-cliente-y-verificación)
+6. [Configuración principal: smb.conf](#6-configuración-principal-smbconf)
+   - 6.1. [Estructura del archivo](#61-estructura-del-archivo)
+   - 6.2. [Sección \[global\]](#62-sección-global)
+   - 6.3. [Directivas clave](#63-directivas-clave)
+   - 6.4. [Validar la configuración con testparm](#64-validar-la-configuración-con-testparm)
+7. [Definición de recursos compartidos](#7-definición-de-recursos-compartidos)
+   - 7.1. [Configuración básica de un recurso](#71-configuración-básica-de-un-recurso)
+   - 7.2. [Control de acceso](#72-control-de-acceso)
+   - 7.3. [Permisos UNIX: create mask y directory mask](#73-permisos-unix-create-mask-y-directory-mask)
+   - 7.4. [Ejemplo completo de recurso](#74-ejemplo-completo-de-recurso)
+8. [Gestión de usuarios y seguridad](#8-gestión-de-usuarios-y-seguridad)
+   - 8.1. [Mapeo de usuarios (username map)](#81-mapeo-de-usuarios-username-map)
+   - 8.2. [Herramientas de gestión: smbpasswd y pdbedit](#82-herramientas-de-gestión-smbpasswd-y-pdbedit)
+9. [Herramientas de administración](#9-herramientas-de-administración)
+   - 9.1. [smbpasswd](#91-smbpasswd)
+   - 9.2. [testparm](#92-testparm)
+   - 9.3. [smbstatus](#93-smbstatus)
+   - 9.4. [smbcontrol](#94-smbcontrol)
+10. [Práctica completa paso a paso](#10-práctica-completa-paso-a-paso)
+    - 10.1. [Escenario y topología de red](#101-escenario-y-topología-de-red)
 
 ---
 
-## Introducción a Samba
+## 1. Introducción a Samba
 
 **Samba** es una implementación libre del protocolo **SMB/CIFS** (*Server Message Block / Common Internet File System*), el protocolo que usa Windows para compartir archivos, impresoras y otros recursos en red. Gracias a Samba, un servidor Linux puede:
 
@@ -54,11 +54,11 @@ Desde el punto de vista del cliente Windows, un servidor Samba es indistinguible
 
 ---
 
-## Modos de operación de Samba
+## 2. Modos de operación de Samba
 
 Samba ofrece flexibilidad para integrarse en diferentes infraestructuras de red, adaptándose a las necesidades de cada entorno. El modo de operación determina **quién autentica a los usuarios** y **dónde están sus cuentas**, y se controla principalmente con la directiva `security` del archivo `smb.conf`.
 
-### Servidor independiente (Standalone)
+### 2.1. Servidor independiente (Standalone)
 
 En este modo, Samba actúa como un **servidor de archivos autónomo**, gestionando sus propios usuarios y grupos. Es ideal para **entornos pequeños** o cuando no se requiere integración con un dominio de Windows. La autenticación de usuarios se realiza directamente en el servidor Linux.
 
@@ -69,7 +69,7 @@ Características principales:
 - La contraseña de Samba es **independiente** de la contraseña de Linux: se gestiona con `smbpasswd`.
 - Se configura con `security = user` (valor por defecto).
 
-```bash
+```ini
 [global]
    workgroup = WORKGROUP
    security = user
@@ -78,7 +78,7 @@ Características principales:
 
 > **Recuerda:** En modo standalone no hay un servidor central de cuentas. Si tienes 3 servidores Samba, tendrás que crear los usuarios 3 veces. Por eso este modo encaja en redes pequeñas o laboratorios.
 
-### Miembro de dominio (Active Directory)
+### 2.2. Miembro de dominio (Active Directory)
 
 Samba puede **unirse a un dominio de Active Directory (AD)** de Windows, permitiendo que el servidor Linux actúe como un miembro más del dominio. Esto habilita la **autenticación centralizada de usuarios** y el uso de **políticas de seguridad de AD**, simplificando la gestión en redes más grandes.
 
@@ -91,7 +91,7 @@ Características principales:
 
 Fragmento orientativo de un servidor miembro de un dominio `EMPRESA.LOCAL`:
 
-```bash
+```ini
 [global]
    workgroup = EMPRESA
    realm = EMPRESA.LOCAL
@@ -120,7 +120,7 @@ sudo net ads join -U Administrador
 
 > **Importante:** Para unirse a un dominio AD, el servidor Linux debe usar como DNS el del controlador de dominio y tener la **hora sincronizada** con él (por ejemplo con `chrony`). Kerberos rechaza la autenticación si la diferencia horaria supera los 5 minutos.
 
-### Comparativa de modos
+### 2.3. Comparativa de modos
 
 | Aspecto | Standalone | Miembro de dominio | Controlador de dominio (AD DC) |
 |---------|------------|--------------------|--------------------------------|
@@ -130,15 +130,15 @@ sudo net ads join -U Administrador
 | Demonios principales | `smbd` y `nmbd` | `smbd`, `nmbd` y `winbindd` | `samba` (monolítico) |
 | Entorno típico | Pequeño, laboratorio, hogar | Empresa con Windows Server | Empresa que sustituye Windows Server por Linux |
 
-> **Nota:** El tercer rol (controlador de dominio) no aparece en la diapositiva de modos de operación, pero se explica más adelante en [El demonio samba](#el-demonio-samba).
+> **Nota:** El tercer rol, el de controlador de dominio, se explica más adelante en [El demonio samba](#4-el-demonio-samba).
 
 ---
 
-## Arquitectura y demonios de Samba
+## 3. Arquitectura y demonios de Samba
 
 Samba utiliza **múltiples demonios** (procesos que se ejecutan en segundo plano) para gestionar servicios de red y autenticación. Cada uno se encarga de una tarea concreta:
 
-```bash
+```text
           Cliente Windows / Linux
                     │
      ┌──────────────┼──────────────────┐
@@ -153,7 +153,7 @@ Samba utiliza **múltiples demonios** (procesos que se ejecutan en segundo plano
   impresoras    y navegación      ↔ Windows AD/NT4
 ```
 
-### smbd
+### 3.1. smbd
 
 - **Función:** gestiona la **compartición de archivos e impresión**. Se encarga también de la **autenticación y autorización** de los clientes SMB (comprueba quién es el usuario y a qué recursos puede acceder).
 - **Puertos:** TCP **445** y **139**.
@@ -165,7 +165,7 @@ Samba utiliza **múltiples demonios** (procesos que se ejecutan en segundo plano
 
 > **Nota:** Es el demonio imprescindible: sin `smbd` no hay recursos compartidos. Cada cliente conectado genera un proceso hijo de `smbd`.
 
-### nmbd
+### 3.2. nmbd
 
 - **Función:** **resolución de nombres NetBIOS** y **navegación en red** (lo que hace que el servidor aparezca en "Red" del explorador de archivos con su nombre). Es esencial para **redes legacy**.
 - **Puertos:** UDP **137** y **138**.
@@ -187,7 +187,7 @@ Samba utiliza **múltiples demonios** (procesos que se ejecutan en segundo plano
 >
 > En redes modernas, los clientes suelen conectarse por IP o por nombre DNS, por lo que `nmbd` es opcional. Además, las versiones recientes de Windows ya no usan NetBIOS para descubrir equipos en "Red", sino **WS-Discovery**.
 
-### winbindd
+### 3.3. winbindd
 
 - **Función:** actúa como **puente entre la autenticación de Linux (PAM/NSS) y los directorios de Windows (AD/NT4)**.
   - **NSS** (*Name Service Switch*): permite que comandos como `id` o `ls -l` muestren usuarios y grupos del dominio como si fueran locales.
@@ -195,12 +195,12 @@ Samba utiliza **múltiples demonios** (procesos que se ejecutan en segundo plano
   - Traduce los identificadores de Windows (**SID**) a identificadores de Linux (**UID/GID**).
 - **Indispensable en dominios Active Directory.** En un servidor standalone no es necesario.
 
-### Comprobar demonios y puertos
+### 3.4. Comprobar demonios y puertos
 
 Para ver el estado de los demonios en Debian/Ubuntu:
 
 ```bash
-root@standalone:~# systemctl status smbd nmbd
+root@standalone:~# systemctl status smbd
 ● smbd.service - Samba SMB Daemon
      Loaded: loaded (/usr/lib/systemd/system/smbd.service; enabled; preset: enabled)
      Active: active (running) since Wed 2026-12-02 10:46:47 UTC; 24min ago
@@ -210,7 +210,7 @@ root@standalone:~# systemctl status smbd nmbd
 Para comprobar que Samba está escuchando en sus puertos:
 
 ```bash
-root@standalone:~# sudo ss -tulpn | grep -E ':(137|138|139|445)\b'
+root@standalone:~# ss -tulpn | grep -E ':(137|138|139|445)\b'
 tcp   LISTEN 0      50              0.0.0.0:445       0.0.0.0:*    users:(("smbd",pid=1195,fd=29))
 tcp   LISTEN 0      50              0.0.0.0:139       0.0.0.0:*    users:(("smbd",pid=1195,fd=30))
 tcp   LISTEN 0      50                 [::]:445          [::]:*    users:(("smbd",pid=1195,fd=27))
@@ -225,10 +225,12 @@ tcp   LISTEN 0      50                 [::]:139          [::]:*    users:(("smbd
 | `-p` | Muestra el proceso que usa cada socket (requiere `sudo`) |
 | `-n` | Muestra puertos en formato numérico, sin resolver nombres |
 
+> **Importante:** En la salida anterior solo aparecen los puertos TCP de `smbd`, y no los UDP 137 y 138 de `nmbd`. La configuración por defecto de Ubuntu incluye `disable netbios = yes` (se ve en la salida de `testparm` del apartado 6.4), así que NetBIOS está desactivado y `nmbd` no atiende peticiones. Para saber si está en marcha en tu servidor, ejecuta `systemctl is-active nmbd`. En estos apuntes se reinicia solo `smbd`; si en tu servidor `nmbd` está activo, reinícialo también con `systemctl restart smbd nmbd`.
+
 Si hay un cortafuegos activo, hay que abrir los puertos de Samba:
 
 ```bash
-root@standalone:~# sudo ufw allow samba
+root@standalone:~# ufw allow Samba
 ```
 
 > **Importante:** El nombre de los servicios cambia según la distribución:
@@ -242,7 +244,7 @@ root@standalone:~# sudo ufw allow samba
 
 ---
 
-## El demonio samba
+## 4. El demonio samba
 
 El demonio **`samba`** (en minúsculas) se refiere al **proceso monolítico** que puede operar como un **controlador de dominio de Active Directory**. No hay que confundirlo con "Samba" (el proyecto o el paquete).
 
@@ -276,17 +278,17 @@ sudo systemctl enable --now samba-ad-dc
 
 ---
 
-## Instalación de paquetes esenciales
+## 5. Instalación de paquetes esenciales
 
 Para configurar un servidor Samba en **modo independiente (standalone)** y compartir carpetas en Linux, es fundamental instalar los paquetes adecuados. Esto asegura que el sistema tenga todas las herramientas y demonios necesarios para funcionar correctamente.
 
-### Paquete Samba principal
+### 5.1. Paquete Samba principal
 
 **Descripción:** proporciona el demonio principal `smbd` y otras utilidades esenciales para la compartición de archivos e impresión.
 
 ```bash
-root@standalone:~# sudo apt update
-root@standalone:~# sudo apt install samba -y
+root@standalone:~# apt update
+root@standalone:~# apt install samba -y
 ```
 
 | Parámetro | Descripción |
@@ -294,17 +296,17 @@ root@standalone:~# sudo apt install samba -y
 | `apt update` | Actualiza la lista de paquetes disponibles en los repositorios |
 | `apt install <paquete>` | Instala el paquete y sus dependencias |
 
-### Paquetes comunes
+### 5.2. Paquetes comunes
 
 **Descripción:** incluye archivos de configuración, bibliotecas y utilidades compartidas que son necesarios para el correcto funcionamiento de Samba, tanto del servidor como de componentes comunes.
 
 ```bash
-root@standalone:~# sudo apt install samba-common -y
+root@standalone:~# apt install samba-common -y
 ```
 
 > **Nota:** Normalmente `samba-common` se instala automáticamente como dependencia de `samba`, pero conviene conocerlo porque es el paquete que aporta, entre otras cosas, la configuración base en `/etc/samba/`.
 
-### Paquetes cliente y verificación
+### 5.3. Paquetes cliente y verificación
 
 Para probar el servidor desde la propia máquina o desde otro Linux conviene instalar también las herramientas cliente:
 
@@ -314,7 +316,7 @@ root@cliente:~# apt install smbclient cifs-utils -y
 
 | Paquete | Para qué sirve |
 |---------|----------------|
-| `smbclient` / `samba-client` | Cliente de línea de comandos tipo FTP para listar y usar recursos SMB |
+| `smbclient` | Cliente de línea de comandos tipo FTP para listar y usar recursos SMB. En Red Hat y derivadas, el paquete se llama `samba-client` |
 | `cifs-utils` | Permite montar recursos SMB en el sistema de archivos con `mount -t cifs` |
 
 Comprobar la versión instalada y el estado del servicio:
@@ -340,13 +342,13 @@ root@standalone:~# cp -pv /etc/samba/smb.conf /etc/samba/smb.conf.bak
 
 ---
 
-## Configuración principal: smb.conf
+## 6. Configuración principal: smb.conf
 
-### Estructura del archivo
+### 6.1. Estructura del archivo
 
 El archivo `/etc/samba/smb.conf` es el **archivo de configuración central** de Samba. Está dividido en **secciones**, cada una con un nombre entre corchetes, seguidas de directivas con el formato `parámetro = valor`.
 
-```bash
+```ini
 # Esto es un comentario
 ; Esto también es un comentario
 
@@ -372,11 +374,11 @@ El archivo `/etc/samba/smb.conf` es el **archivo de configuración central** de 
 
 > **Nota:** Las líneas que empiezan por `#` o `;` son comentarios. La sangría no es obligatoria, pero mejora mucho la legibilidad.
 
-### Sección [global]
+### 6.2. Sección [global]
 
 Define el **comportamiento del servidor** y la **seguridad del sistema**.
 
-```bash
+```ini
 [global]
    workgroup = WORKGROUP
    server string = Servidor Samba
@@ -409,7 +411,7 @@ Samba permite usar **variables** que se sustituyen en tiempo de ejecución, muy 
 | `%S` | Nombre del recurso compartido actual |
 | `%h` | Nombre de host del servidor |
 
-### Directivas clave
+### 6.3. Directivas clave
 
 **`security = user`** → Usuario y contraseña. Valida contra una base de datos local (`tdbsam`) o un backend externo.
 
@@ -459,7 +461,7 @@ Con `server min protocol = SMB2` el servidor rechaza a los clientes que solo hab
 
 > **Advertencia:** SMB1 tiene vulnerabilidades graves; la más conocida es la explotada por el ransomware **WannaCry** (EternalBlue, 2017). Desde Samba 4.11, SMB1 ya viene deshabilitado por defecto, pero conviene dejarlo explícito en la configuración.
 
-### Validar la configuración con testparm
+### 6.4. Validar la configuración con testparm
 
 Después de cada cambio en `smb.conf` hay que comprobar que no hay errores de sintaxis:
 
@@ -517,22 +519,22 @@ Server role: ROLE_STANDALONE
 Si todo está bien, aparecerá el mensaje `Loaded services file OK.`. Después se reinicia el servicio para aplicar los cambios:
 
 ```bash
-root@standalone:~# systemctl restart smbd nmbd
+root@standalone:~# systemctl restart smbd
 ```
 
 > **Importante:** Reinicia siempre el servicio tras modificar `smb.conf`. Si `testparm` muestra errores, corrígelos antes de reiniciar.
 
-> **Nota:** Tienes más opciones y ejemplos de `testparm` en [Herramientas de administración](#testparm). Allí se explica también cómo aplicar cambios sin reiniciar con `smbcontrol`.
+> **Nota:** Tienes más opciones y ejemplos de `testparm` en [Herramientas de administración](#92-testparm). Allí se explica también cómo aplicar cambios sin reiniciar con `smbcontrol`.
 
 ---
 
-## Definición de recursos compartidos
+## 7. Definición de recursos compartidos
 
 Cada sección de `smb.conf` que no sea `[global]`, `[homes]` ni `[printers]` define un **recurso compartido**: un directorio del servidor accesible por red, con su propio **control de acceso y permisos**.
 
-### Configuración básica de un recurso
+### 7.1. Configuración básica de un recurso
 
-```bash
+```ini
 [documentos]
    comment = Documentos del Departamento
    path = /srv/samba/docs
@@ -579,7 +581,7 @@ sudo chmod 2770 /srv/samba/docs
 
 > **Nota:** Un recurso cuyo nombre acaba en `$` (por ejemplo `[admin$]`) queda oculto para los clientes Windows al explorar la red, de forma similar a `browsable = no`.
 
-### Control de acceso
+### 7.2. Control de acceso
 
 Configuración de directorios compartidos con **control de acceso y permisos**:
 
@@ -607,10 +609,10 @@ Otras directivas de control de acceso que complementan a las anteriores:
 | `invalid users` | Usuarios o grupos a los que se **deniega** el acceso explícitamente |
 | `read list` | Usuarios que solo podrán **leer**, aunque el recurso sea `read only = no` |
 | `guest ok` | `yes` permite el acceso como invitado sin contraseña |
-| `hosts allow` | Equipos o redes que pueden conectarse (ej: `192.168.1.`) |
+| `hosts allow` | Equipos o redes que pueden conectarse (ej: `192.168.100.`) |
 | `hosts deny` | Equipos o redes a los que se deniega la conexión |
 
-### Permisos UNIX: create mask y directory mask
+### 7.3. Permisos UNIX: create mask y directory mask
 
 Cuando un cliente Windows crea un archivo o carpeta en el recurso, Samba tiene que decidir qué **permisos Linux** le asigna. Para eso se usan las máscaras, expresadas en **octal**:
 
@@ -639,11 +641,11 @@ Recordatorio de los valores octales:
 
 > **Nota — ¿Por qué `directory mask = 0770` y no `2770`?** Como la máscara actúa como un límite máximo (AND lógico) y no activa bits especiales por sí sola, poner `2770` no activaría el `setgid` (`2`): simplemente dejaría pasar ese bit si el cliente de red lo pidiera, pero los clientes Windows/SMB no solicitan bits especiales de UNIX. El `0` inicial de `0770` indica permisos normales sin bits especiales; la herencia del grupo `profesores` ya queda garantizada por el `chmod 2770` en Linux sobre la carpeta padre y por `force group = profesores` en Samba.
 
-### Ejemplo completo de recurso
+### 7.4. Ejemplo completo de recurso
 
 Uniendo la configuración básica y el control de acceso, con una configuración coherente (todos los profesores leen, solo `antosaco` escribe):
 
-```bash
+```ini
 [documentos]
    comment = Documentos del Departamento
    path = /srv/samba/docs
@@ -682,22 +684,22 @@ El acceso efectivo funciona como **dos filtros seguidos** (siempre manda el más
 
 ---
 
-## Gestión de usuarios y seguridad
+## 8. Gestión de usuarios y seguridad
 
-### Mapeo de usuarios (username map)
+### 8.1. Mapeo de usuarios (username map)
 
 El archivo **username map** enlaza **usuarios Windows con usuarios Linux**. Es útil cuando el nombre con el que el usuario se identifica en Windows no coincide con su cuenta de Linux.
 
 Se activa en la sección `[global]` de `smb.conf`:
 
-```bash
+```ini
 [global]
    username map = /etc/samba/smbusers
 ```
 
 Y en el archivo `/etc/samba/smbusers` se definen las equivalencias con el formato `usuario_linux = nombre(s)_windows`:
 
-```bash
+```ini
 # En smbusers:
 root = administrator admin
 alumno = "Antonio"
@@ -716,7 +718,7 @@ alumno = "Antonio"
 
 > **Advertencia:** Mapear usuarios Windows a `root` es peligroso: quien acceda tendrá privilegios de superusuario sobre los archivos compartidos. Se usa en ejemplos didácticos, pero en producción es mejor evitarlo.
 
-### Herramientas de gestión: smbpasswd y pdbedit
+### 8.2. Herramientas de gestión: smbpasswd y pdbedit
 
 En modo standalone, cada usuario de Samba necesita **dos cosas**:
 
@@ -770,9 +772,11 @@ sudo pdbedit -L -v -u antosaco
 
 > **Importante:** La contraseña de Samba es **independiente** de la contraseña de Linux. Cambiar una con `passwd` no cambia la otra; para Samba siempre se usa `smbpasswd`.
 
+> **Nota:** El `smb.conf` que trae Ubuntu por defecto incluye `unix password sync = yes` (se ve en la salida de `testparm` del apartado 6.4). Con esa directiva, cuando un usuario cambia su contraseña de Samba, Samba intenta cambiar también la de Linux. En la práctica no ocurre, porque en el paso 5 se sustituye `smb.conf` por una configuración mínima que no la incluye, y las dos contraseñas son totalmente independientes.
+
 > **Recuerda:** `smbpasswd -x` elimina la cuenta de Samba, pero el usuario sigue existiendo en Linux. Para borrarlo del sistema hay que usar además `userdel`.
 
-> **Nota:** En [Herramientas de administración](#smbpasswd) tienes todas las opciones de `smbpasswd`, con ejemplos de salida y su uso en scripts.
+> **Nota:** En [Herramientas de administración](#91-smbpasswd) tienes todas las opciones de `smbpasswd`, con ejemplos de salida y su uso en scripts.
 
 **Cómo funciona el acceso desde Windows hasta los permisos UNIX (`security = user`)**
 
@@ -785,7 +789,7 @@ En un servidor standalone, a Samba **no le importa cómo se llame la sesión con
 
 ---
 
-## Herramientas de administración
+## 9. Herramientas de administración
 
 Samba incluye varias herramientas de línea de comandos para administrar el servidor. Estas cuatro cubren el ciclo completo: crear usuarios, validar la configuración, aplicarla y supervisar quién está conectado.
 
@@ -798,13 +802,13 @@ Samba incluye varias herramientas de línea de comandos para administrar el serv
 
 Flujo de trabajo habitual al modificar la configuración:
 
-```bash
+```text
 Editar smb.conf → testparm → smbcontrol reload-config (o systemctl restart) → smbstatus
 ```
 
-### smbpasswd
+### 9.1. smbpasswd
 
-`smbpasswd` gestiona las cuentas de la **base de datos de Samba** (`tdbsam` por defecto). Ya se vio en la [sección de gestión de usuarios](#herramientas-de-gestión-smbpasswd-y-pdbedit). Aquí están todas sus opciones y casos de uso.
+`smbpasswd` gestiona las cuentas de la **base de datos de Samba** (`tdbsam` por defecto). Ya se vio en la [sección de gestión de usuarios](#82-herramientas-de-gestión-smbpasswd-y-pdbedit). Aquí están todas sus opciones y casos de uso.
 
 Funciona de forma distinta según quién lo ejecute:
 
@@ -883,7 +887,7 @@ id profe2
 
 ```bash
 Deleted user profe2.
-uid=30034(profe2) gid=30034(profe2) groups=30034(profe2),30002(profesores)
+uid=1002(profe2) gid=1003(profe2) groups=1003(profe2),1001(profesores)
 ```
 
 Como muestra `id`, el usuario sigue existiendo en Linux; solo se ha borrado su cuenta de Samba.
@@ -895,14 +899,14 @@ Como muestra `id`, el usuario sigue existiendo en Linux; solo se ha borrado su c
 sudo smbpasswd antosaco
 
 # El usuario cambia su propia contraseña desde otro equipo de la red
-smbpasswd -r 192.168.1.10 -U antosaco
+smbpasswd -r 192.168.100.10 -U antosaco
 ```
 
 ```bash
 Old SMB password:
 New SMB password:
 Retype new SMB password:
-Password changed for user antosaco on 192.168.1.10.
+Password changed for user antosaco on 192.168.100.10.
 ```
 
 > **Nota:** En la práctica los usuarios se crean con shell `/usr/sbin/nologin`, así que no pueden entrar al servidor a ejecutar `smbpasswd`. La opción `-r` les permite cambiar su contraseña de Samba desde su propio equipo, a través de la red.
@@ -928,7 +932,7 @@ done
 
 > **Advertencia:** `smbpasswd -n` deja la cuenta sin contraseña. Es un riesgo de seguridad y no debe usarse salvo en pruebas muy controladas.
 
-### testparm
+### 9.2. testparm
 
 `testparm` (*test parameters*) **comprueba la sintaxis de `smb.conf`** y muestra la configuración tal y como la entiende Samba. Es la herramienta que hay que ejecutar **siempre** antes de aplicar un cambio.
 
@@ -964,6 +968,8 @@ Server role: ROLE_STANDALONE
 Press enter to see a dump of your service definitions
 # Global parameters
 [global]
+	bind interfaces only = Yes
+	interfaces = 192.168.100.10/24 lo
 	log file = /var/log/samba/%m.log
 	map to guest = Bad User
 	max log size = 50
@@ -992,7 +998,7 @@ Cómo interpretar la salida:
 | `Server role: ROLE_STANDALONE` | Confirma el modo de operación: servidor independiente |
 | Volcado de secciones | La configuración **efectiva**, ordenada alfabéticamente y normalizada |
 
-> **Nota:** `testparm` solo muestra los parámetros que **cambian el valor por defecto**. Por eso no aparecen `workgroup = WORKGROUP`, `browsable = yes` ni `read only = yes`: ya son los valores por defecto. Con `testparm -s -v` se ven todos (en Samba 4.19 son casi 500 líneas, frente a las 19 de la salida normal).
+> **Nota:** `testparm` solo muestra los parámetros que **cambian el valor por defecto**. Por eso no aparecen `workgroup = WORKGROUP`, `browsable = yes` ni `read only = yes`: ya son los valores por defecto. Con `testparm -s -v` se ven todos, que son varios cientos de líneas.
 
 **Detectar errores**
 
@@ -1032,19 +1038,19 @@ testparm -s /tmp/smb.conf.nuevo
 
 **Simular el acceso de un equipo**
 
-Si se indican un nombre de host y una IP después del archivo, `testparm` comprueba si ese equipo podría conectarse según `hosts allow` y `hosts deny`. Por ejemplo, con `hosts allow = 192.168.1. 127.` en `[global]`:
+Si se indican un nombre de host y una IP después del archivo, `testparm` comprueba si ese equipo podría conectarse según `hosts allow` y `hosts deny`. Por ejemplo, con `hosts allow = 192.168.100. 127.` en `[global]`:
 
 ```bash
 testparm -s /etc/samba/smb.conf pc01 10.0.0.5
-testparm -s /etc/samba/smb.conf pc02 192.168.1.20
+testparm -s /etc/samba/smb.conf debian 192.168.100.20
 ```
 
 ```bash
 Deny connection from pc01 (10.0.0.5) to documentos
-Allow connection from pc02 (192.168.1.20) to documentos
+Allow connection from debian (192.168.100.20) to documentos
 ```
 
-### smbstatus
+### 9.3. smbstatus
 
 `smbstatus` muestra el **estado actual del servidor**: quién está conectado, desde qué equipo, con qué versión del protocolo, a qué recursos y qué archivos tiene abiertos. Necesita `sudo`.
 
@@ -1071,21 +1077,21 @@ sudo smbstatus
 ```
 
 ```bash
-Samba version 4.19.5-Ubuntu
+Samba version 4.23.6-Ubuntu
 PID     Username     Group        Machine                                   Protocol Version  Encryption           Signing
 ----------------------------------------------------------------------------------------------------------------------------------------
-1070    profe2       profe2       192.168.1.21 (ipv4:192.168.1.21:51554)    SMB3_11           -                    partial(AES-128-GMAC)
-1071    antosaco     antosaco     192.168.1.20 (ipv4:192.168.1.20:51566)    SMB3_11           -                    partial(AES-128-GMAC)
+1070    profe2       profe2       192.168.100.30 (ipv4:192.168.100.30:51554) SMB3_11          -                    partial(AES-128-GMAC)
+1071    antosaco     antosaco     192.168.100.20 (ipv4:192.168.100.20:51566) SMB3_11          -                    partial(AES-128-GMAC)
 
 Service      pid     Machine        Connected at                     Encryption   Signing
 ---------------------------------------------------------------------------------------------
-documentos   1071    192.168.1.20   Wed Dec  2 07:29:55 2026 CET     -            -
-documentos   1070    192.168.1.21   Wed Dec  2 07:29:55 2026 CET     -            -
+documentos   1071    192.168.100.20 Wed Dec  2 07:29:55 2026 CET     -            -
+documentos   1070    192.168.100.30 Wed Dec  2 07:29:55 2026 CET     -            -
 
 Locked files:
 Pid          User(ID)   DenyMode   Access      R/W        Oplock           SharePath         Name          Time
 ------------------------------------------------------------------------------------------------------------------------
-1070         30034      DENY_NONE  0x1         RDONLY     NONE             /srv/samba/docs   informe.txt   Wed Dec  2 07:30:06 2026
+1070         1002       DENY_NONE  0x1         RDONLY     NONE             /srv/samba/docs   informe.txt   Wed Dec  2 07:30:06 2026
 ```
 
 La salida tiene tres bloques:
@@ -1126,7 +1132,7 @@ sudo watch -n 2 smbstatus -b   # Refresca la lista de sesiones cada 2 segundos
 
 > **Importante:** Antes de reiniciar Samba con `systemctl restart`, consulta `smbstatus -b`: el reinicio desconecta a **todos** los usuarios, y quien tenga un documento abierto puede perder los cambios que no haya guardado.
 
-### smbcontrol
+### 9.4. smbcontrol
 
 `smbcontrol` **envía mensajes a los demonios de Samba que ya están en ejecución**. Permite recargar la configuración, desconectar usuarios o cambiar el nivel de log **sin reiniciar el servicio** y sin afectar al resto de conexiones.
 
@@ -1181,7 +1187,7 @@ El `&&` hace que `reload-config` solo se ejecute si `testparm` termina sin error
 | Método | ¿Desconecta a los usuarios? | Cuándo usarlo |
 |--------|:---------------------------:|---------------|
 | `smbcontrol all reload-config` | No | Cambios en recursos, permisos, usuarios válidos... |
-| `systemctl restart smbd nmbd` | **Sí, a todos** | Cambios profundos (interfaces, puertos, rol del servidor) o si algo no responde |
+| `systemctl restart smbd` | **Sí, a todos** | Cambios profundos (interfaces, puertos, rol del servidor) o si algo no responde |
 
 > **Nota:** Aunque no hagas nada, `smbd` vuelve a leer `smb.conf` cada cierto tiempo. `reload-config` simplemente fuerza que lo haga en ese momento.
 
@@ -1212,7 +1218,7 @@ sudo smbstatus -S
 
 ```bash
 sudo smbcontrol smbd close-share documentos      # Todos fuera del recurso
-sudo smbcontrol smbd kill-client-ip 192.168.1.21 # Fuera el equipo 192.168.1.21
+sudo smbcontrol smbd kill-client-ip 192.168.100.30 # Fuera el equipo 192.168.100.30
 ```
 
 > **Advertencia:** `close-share` y `kill-client-ip` cortan la conexión de golpe: si el usuario tenía un documento abierto sin guardar, puede perder los cambios. Además, si sigue teniendo permiso, su cliente puede volver a conectarse automáticamente. Para bloquearlo de verdad, cambia antes la configuración o deshabilita su cuenta con `smbpasswd -d`.
@@ -1237,11 +1243,11 @@ sudo smbcontrol smbd debug 0                 # Volver al nivel normal
 
 ---
 
-## Práctica completa paso a paso
+## 10. Práctica completa paso a paso
 
 Montaje de un servidor Samba independiente (*standalone*) en **Ubuntu Server** compartiendo el recurso `documentos` para el grupo `profesores`, con acceso desde un cliente **Windows** y un cliente **Debian 13**.
 
-### Escenario y topología de red
+### 10.1. Escenario y topología de red
 
 Las tres máquinas virtuales disponen de **dos adaptadores de red** en VirtualBox:
 
@@ -1253,8 +1259,8 @@ Las tres máquinas virtuales disponen de **dos adaptadores de red** en VirtualBo
 | Equipo | Sistema operativo | IP en red interna (`samba`) | IP en NAT | Rol |
 |---|---|---|---|---|
 | **Servidor** | Ubuntu Server | `192.168.100.10/24` | DHCP (NAT) | Servidor Samba (`/srv/samba/docs`) |
-| **Cliente 1** | Windows | `192.168.100.20/24` | DHCP (NAT) | Cliente gráfico y `cmd` |
-| **Cliente 2** | Debian 13 | `192.168.100.30/24` | DHCP (NAT) | Cliente `smbclient` y `mount.cifs` |
+| **Cliente 1** | Debian 13 | `192.168.100.20/24` | DHCP (NAT) | Cliente `smbclient` y `mount.cifs` |
+| **Cliente 2** | Windows | `192.168.100.30/24` | DHCP (NAT) | Cliente gráfico y `cmd` |
 
 ```mermaid
 flowchart LR
@@ -1266,8 +1272,8 @@ flowchart LR
     end
     subgraph INT["Adaptador 2 · Red interna: samba (192.168.100.0/24)"]
         SRV["Ubuntu Server<br>192.168.100.10/24<br>Servidor Samba"]
-        WIN["Windows<br>192.168.100.20/24<br>Cliente SMB"]
-        DEB["Debian 13<br>192.168.100.30/24<br>Cliente SMB/CIFS"]
+        WIN["Windows<br>192.168.100.30/24<br>Cliente SMB"]
+        DEB["Debian 13<br>192.168.100.20/24<br>Cliente SMB/CIFS"]
     end
     INET --- NAT
     WIN -- "SMB \\\\192.168.100.10\\documentos" --> SRV
@@ -1294,16 +1300,23 @@ root@standalone:~# ip a
 
 **A) En Ubuntu Server (`192.168.100.10/24`) con Netplan**
 
-Comprueba qué archivo YAML existe en `/etc/netplan/` (normalmente `00-installer-config.yaml` o `50-cloud-init.yaml`):
+Comprueba qué fichero YAML hay en `/etc/netplan/`. Lo crea el instalador y se llama normalmente `00-installer-config.yaml` o `50-cloud-init.yaml`:
 
 ```bash
 root@standalone:~# ls -l /etc/netplan/
-root@standalone:~# nano /etc/netplan/00-installer-config.yaml
+root@standalone:~# cat /etc/netplan/00-installer-config.yaml
 ```
 
-Configura ambos adaptadores dejando `enp0s3` por DHCP y asignando la IP estática a `enp0s8` sin `routes` ni `nameservers`:
+Ese fichero configura `enp0s3` por DHCP y suele atar la configuración a la MAC de la tarjeta (`match: macaddress`). Netplan combina todos los ficheros de `/etc/netplan/`, así que, para no mezclar configuraciones, se aparta el del instalador y se crea uno propio con los dos adaptadores. Es el mismo método del apartado 2.1 del [documento 01](./01_ldap-slapd.md), donde se explica en detalle:
 
 ```bash
+root@standalone:~# mv /etc/netplan/00-installer-config.yaml /root/00-installer-config.yaml.bak
+root@standalone:~# nano /etc/netplan/01-red.yaml
+```
+
+Contenido del fichero `/etc/netplan/01-red.yaml`, con `enp0s3` por DHCP y la IP estática en `enp0s8`, sin `routes` ni `nameservers`:
+
+```yaml
 network:
   version: 2
   ethernets:
@@ -1315,15 +1328,20 @@ network:
         - 192.168.100.10/24
 ```
 
-Asegura permisos restrictivos sobre el fichero YAML, valida y aplica los cambios:
+> **Nota:** Si el fichero del instalador se llamaba `50-cloud-init.yaml`, se aparta igual y, además, hay que impedir que cloud-init lo vuelva a crear: `echo 'network: {config: disabled}' > /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg`.
+
+Asegura permisos restrictivos sobre el fichero, comprueba la configuración resultante y aplica los cambios:
 
 ```bash
-root@standalone:~# chmod 600 /etc/netplan/*.yaml
+root@standalone:~# chmod 600 /etc/netplan/01-red.yaml
+root@standalone:~# netplan get ethernets
 root@standalone:~# netplan try
 root@standalone:~# netplan apply
 ```
 
-**B) En Windows (`192.168.100.20/24`)**
+`netplan get ethernets` debe mostrar solo lo que hay en `01-red.yaml`. Si aparecen opciones como `match` o `set-name`, queda otro fichero en `/etc/netplan/` que hay que apartar.
+
+**B) En Windows (`192.168.100.30/24`)**
 
 1. Abre **Conexiones de red** en Windows 11 por cualquiera de estas tres vías:
    - **Desde Configuración:** **Inicio** → **Configuración** → **Red e Internet** → **Configuración avanzada de red** → **Más opciones del adaptador de red** *(en la parte inferior, en "Configuración relacionada")*.
@@ -1331,7 +1349,7 @@ root@standalone:~# netplan apply
    - **Acceso directo:** pulsa `Win + R`, escribe `ncpa.cpl` y pulsa Enter.
 2. Identifica qué adaptador pertenece a NAT (si haces doble clic y pulsas *Detalles*, tendrá una IP tipo `10.0.2.15` por DHCP) y cuál es el adaptador de la red interna `samba` (normalmente `Ethernet 2`).
 3. Haz clic derecho sobre el adaptador de red interna → **Propiedades** → **Protocolo de Internet versión 4 (TCP/IPv4)** → **Propiedades** y selecciona *Usar la siguiente dirección IP*:
-   - **Dirección IP:** `192.168.100.20`
+   - **Dirección IP:** `192.168.100.30`
    - **Máscara de subred:** `255.255.255.0`
    - **Puerta de enlace predeterminada:** *(dejar en blanco)*
    - **Servidores DNS:** *(dejar en blanco)*
@@ -1339,26 +1357,26 @@ root@standalone:~# netplan apply
 Como alternativa desde **PowerShell (como Administrador)**, consultando antes el nombre del adaptador con `Get-NetAdapter`:
 
 ```powershell
-New-NetIPAddress -InterfaceAlias "Ethernet 2" -IPAddress 192.168.100.20 -PrefixLength 24
+New-NetIPAddress -InterfaceAlias "Ethernet 2" -IPAddress 192.168.100.30 -PrefixLength 24
 ```
 
 > **Nota:** Si Windows clasifica la nueva red interna como perfil **Pública**, su cortafuegos bloqueará los `ping` entrantes desde Ubuntu o Debian (aunque Windows sí podrá hacer `ping` al servidor y conectarse a Samba sin problema). Si necesitas que responda al `ping` durante la práctica, puedes desactivar el Firewall de Windows temporalmente:
 >
 > - **Desde Seguridad de Windows (entorno gráfico):** **Inicio** → escribe **Seguridad de Windows** → **Firewall y protección de red** → entra en **Red pública** *(o el perfil marcado como activo)* y desactiva **Firewall de Microsoft Defender**. *(También desde **Panel de control** → **Sistema y seguridad** → **Firewall de Windows Defender** → **Activar o desactivar el Firewall de Windows Defender**)*.
 > - **Desde PowerShell (como Administrador):**
-
-```powershell
-# Desactivar el firewall (solo perfil público, o todos con Domain,Public,Private)
-Set-NetFirewallProfile -Profile Public -Enabled False
-Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled False
-
-# Volver a activarlo al terminar la práctica
-Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True
-```
-
+>
+> ```powershell
+> # Desactivar el firewall (solo perfil público, o todos con Domain,Public,Private)
+> Set-NetFirewallProfile -Profile Public -Enabled False
+> Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled False
+>
+> # Volver a activarlo al terminar la práctica
+> Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True
+> ```
+>
 > *(Alternativa sin desactivar todo el firewall: permitir únicamente la entrada de `ping` ICMPv4 en PowerShell como Administrador con `New-NetFirewallRule -DisplayName "Permitir Ping ICMPv4" -Direction Inbound -Protocol ICMPv4 -IcmpType 8 -Action Allow`).*
 
-**C) En Debian 13 (`192.168.100.30/24`)**
+**C) En Debian 13 (`192.168.100.20/24`)**
 
 A diferencia de Ubuntu (que usa Netplan), Debian 13 sin entorno gráfico gestiona la red de forma tradicional mediante **`ifupdown`** (`/etc/network/interfaces` y `/etc/network/interfaces.d/*`).
 
@@ -1368,25 +1386,25 @@ Para dejar configurada la interfaz interna **de forma persistente directamente p
 root@debian:~# nano /etc/network/interfaces.d/enp0s8
 ```
 
-```bash
+```text
 auto enp0s8
 allow-hotplug enp0s8
 iface enp0s8 inet static
-    address 192.168.100.30/24
+    address 192.168.100.20/24
 ```
 
 ```bash
-root@debian:~# sudo ifup enp0s8
+root@debian:~# ifup enp0s8
 ```
 
 *(Si `enp0s8` ya estaba levantada previamente, recárgala con `sudo ifdown enp0s8 && sudo ifup enp0s8` o con `sudo systemctl restart networking`).*
 
 > **Nota:** Para que Debian cargue ese archivo, `/etc/network/interfaces` debe contener la línea `source /etc/network/interfaces.d/*` (viene incluida por defecto). Si solo quieres probar la IP de forma **temporal** hasta el próximo reinicio, puedes hacerlo únicamente con `ip`:
-
-```bash
-root@debian:~# sudo ip addr add 192.168.100.30/24 dev enp0s8
-root@debian:~# sudo ip link set enp0s8 up
-```
+>
+> ```bash
+> root@debian:~# ip addr add 192.168.100.20/24 dev enp0s8
+> root@debian:~# ip link set enp0s8 up
+> ```
 
 **D) Comprobar conectividad entre los tres equipos antes de empezar con Samba**
 
@@ -1396,7 +1414,7 @@ En **Ubuntu Server** y **Debian 13** comprueba las IPs y la conectividad tanto p
 ip a                              # Deben verse la IP de NAT (enp0s3) y la 192.168.100.x (enp0s8)
 ip route                          # La ruta "default" debe salir por enp0s3 (NAT)
 ping -c 2 192.168.100.10          # Desde Debian hacia Ubuntu Server
-ping -c 2 192.168.100.30          # Desde Ubuntu Server hacia Debian
+ping -c 2 192.168.100.20          # Desde Ubuntu Server hacia Debian
 ping -c 2 8.8.8.8                 # Comprobar que ambos mantienen salida a Internet por NAT
 ```
 
@@ -1419,11 +1437,11 @@ root@standalone:~# apt update
 root@standalone:~# apt install -y samba
 ```
 
-En **Debian 13 (`192.168.100.30`)**:
+En **Debian 13 (`192.168.100.20`)**:
 
 ```bash
-root@standalone:~# apt update
-root@standalone:~# apt install -y smbclient cifs-utils
+root@debian:~# apt update
+root@debian:~# apt install -y smbclient cifs-utils
 ```
 
 **Paso 2 — Crear el grupo y los usuarios Linux (en Ubuntu Server)**
@@ -1451,7 +1469,7 @@ root@standalone:~# chmod 2770 /srv/samba/docs
 root@standalone:~# ls -ld /srv/samba/docs    # Debe mostrar drwxrws--- root profesores
 ```
 
-> **Nota:** El `2` de `2770` activa el setgid para que los archivos hereden el grupo `profesores`. Ver la explicación en [Configuración básica de un recurso](#configuración-básica-de-un-recurso).
+> **Nota:** El `2` de `2770` activa el setgid para que los archivos hereden el grupo `profesores`. Ver la explicación en [Configuración básica de un recurso](#71-configuración-básica-de-un-recurso).
 
 **Paso 5 — Configurar `smb.conf` (en Ubuntu Server)**
 
@@ -1462,7 +1480,7 @@ root@standalone:~# nano /etc/samba/smb.conf
 
 Contenido mínimo del archivo:
 
-```bash
+```ini
 [global]
    workgroup = WORKGROUP
    server string = Servidor Samba
@@ -1522,17 +1540,18 @@ Resumen de las directivas de **`[documentos]`** (configuración del recurso comp
 
 ```bash
 root@standalone:~# testparm
-root@standalone:~# systemctl restart smbd nmbd
+root@standalone:~# systemctl restart smbd
 root@standalone:~# ufw allow in on enp0s8 to any app Samba
 ```
 
 *(Si no usas UFW, puedes comprobar si está inactivo con `sudo ufw status`; si está activo, la regla anterior abre los puertos de Samba únicamente en la interfaz interna `enp0s8`).*
 
-> **Nota:** Para los cambios que hagas más adelante, cuando ya haya usuarios conectados, aplica la configuración sin reiniciar: `testparm -s > /dev/null && sudo smbcontrol all reload-config`. Ver [smbcontrol](#smbcontrol).
+> **Nota:** Para los cambios que hagas más adelante, cuando ya haya usuarios conectados, aplica la configuración sin reiniciar: `testparm -s > /dev/null && sudo smbcontrol all reload-config`. Ver [smbcontrol](#94-smbcontrol).
 
-Creamos una carpeta y fichero de prueba.
+Creamos una carpeta y un fichero de prueba desde la terminal del servidor:
 
 ```bash
+root@standalone:~# cd /srv/samba/docs
 root@standalone:/srv/samba/docs# mkdir prueba
 root@standalone:/srv/samba/docs# echo "Hola SAMBA" > texto.txt
 root@standalone:/srv/samba/docs# ls -l
@@ -1541,7 +1560,9 @@ drwxr-sr-x 2 root profesores 4096 Dec  2 19:50 prueba
 -rw-r--r-- 1 root profesores   11 Dec  2 19:50 texto.txt
 ```
 
-**Paso 7 — Probar y comprobar permisos desde el cliente Debian 13 (`192.168.100.30`)**
+Los dos pertenecen al grupo `profesores` gracias al setgid de la carpeta, que además ha pasado a la subcarpeta `prueba` (la `s` de `drwxr-sr-x`). Sus permisos, en cambio, los decide la `umask` de `root` (`022`), y no `create mask` ni `directory mask`: las máscaras de Samba solo se aplican a lo que se crea **a través de Samba** (apartado 7.3). Por eso `texto.txt` no tiene permiso de escritura para el grupo, y ni siquiera `antosaco` podrá modificarlo desde la red.
+
+**Paso 7 — Probar y comprobar permisos desde el cliente Debian 13 (`192.168.100.20`)**
 
 En **Debian 13**, lista los recursos del servidor y conéctate por red a `192.168.100.10`:
 
@@ -1571,29 +1592,31 @@ root@debian:~# smbclient //192.168.100.10/documentos -U profe2 -c 'put informe.t
 También puedes montar el recurso como si fuera una carpeta local en Debian 13 usando `cifs-utils`:
 
 ```bash
-root@debian:~# sudo mkdir -p /mnt/documentos
-root@debian:~# sudo mount -t cifs //192.168.100.10/documentos /mnt/documentos -o username=antosaco
+root@debian:~# mkdir -p /mnt/documentos
+root@debian:~# mount -t cifs //192.168.100.10/documentos /mnt/documentos -o username=antosaco
 root@debian:~# ls -l /mnt/documentos
 ```
+
+> **Nota:** En el cliente, `ls -l` muestra todos los ficheros a nombre de `root`, aunque en el servidor pertenezcan a `antosaco` o a `profesores`. Al montar como `root` sin indicar otra cosa, el cliente presenta todo el recurso con su propio usuario. Es solo cómo lo **ve** el cliente: quien decide qué se puede hacer es el servidor, con los permisos del usuario con el que se ha autenticado el montaje (`antosaco`). Para ver los ficheros a nombre de un usuario local del cliente, se monta con las opciones `uid=` y `gid=`.
 
 > **Nota — Hacer el montaje permanente en `/etc/fstab`:** El comando `mount -t cifs` anterior es temporal y se pierde al reiniciar Debian. Para que se monte automáticamente en cada arranque, hay que añadir una entrada en `/etc/fstab`. Como `/etc/fstab` lo puede leer cualquier usuario del sistema, las credenciales se guardan en un fichero aparte protegido para `root`:
 >
 > ```bash
-> 1. Crear el fichero de credenciales accesible solo para root
+> # 1. Crear el fichero de credenciales accesible solo para root
 > cat << 'EOF' | sudo tee /root/.smbcredentials-antosaco > /dev/null
 > username=antosaco
 > password=TU_CONTRASEÑA_SAMBA
 > EOF
 > sudo chmod 600 /root/.smbcredentials-antosaco
 >
-> 2. Añadir la línea a /etc/fstab (_netdev espera a la red; nofail evita bloquear el arranque si el servidor está apagado)
+> # 2. Añadir la línea a /etc/fstab (_netdev espera a la red; nofail evita bloquear el arranque si el servidor está apagado)
 > echo '//192.168.100.10/documentos /mnt/documentos cifs credentials=/root/.smbcredentials-antosaco,_netdev,nofail 0 0' | sudo tee -a /etc/fstab
 >
-> 3. Comprobar que /etc/fstab monta bien sin reiniciar
+> # 3. Comprobar que /etc/fstab monta bien sin reiniciar
 > sudo mount -a
 > ```
 
-**Paso 8 — Probar desde el cliente Windows (`192.168.100.20`)**
+**Paso 8 — Probar desde el cliente Windows (`192.168.100.30`)**
 
 En **Windows**, abre el Explorador de archivos y escribe en la barra de direcciones:
 
@@ -1606,38 +1629,51 @@ Cuando pida credenciales de red, introduce `antosaco` y su contraseña de Samba.
 
 > **Nota:** Windows guarda en caché las credenciales de la sesión SMB. Si después quieres probar el acceso con `profe2` desde el mismo Windows (para comprobar que solo puede leer y no escribir), cierra primero la conexión anterior en `cmd`:
 >
-```bat
-net use * /delete /y
-net stop workstation /y
-net start workstation
-```
+> ```bat
+> net use * /delete /y
+> net stop workstation /y
+> net start workstation
+> ```
 
-Comprueba en **Ubuntu Server** que los archivos subidos desde Debian 13 y desde Windows han nacido con propietario `antosaco`, grupo `profesores` y máscara `0660`:
+Comprueba en **Ubuntu Server** que los archivos subidos desde Debian 13 y desde Windows han nacido con propietario `antosaco`, grupo `profesores` y los permisos de las máscaras (`0660` los ficheros y `0770` las carpetas):
 
 ```bash
 root@standalone:/srv/samba/docs# ls -l
-total 12
+total 16
+-rw-rw----  1 antosaco profesores   18 Dec  2 19:48  informe.txt
 drwxr-sr-x  2 root     profesores 4096 Dec  2 19:50  prueba
 drwxrws---+ 2 antosaco profesores 4096 Dec  2 19:50 'prueba carpeta'
 -rw-rw----+ 1 antosaco profesores    0 Dec  2 19:50 'prueba texto.txt'
--rw-r--r--  1 root     profesores   11 Dec  2 19:50  texto.txt```
+-rw-r--r--  1 root     profesores   11 Dec  2 19:50  texto.txt
 ```
+
+| Elemento | Creado | Qué se observa |
+|----------|--------|----------------|
+| `informe.txt` | Desde Debian, con `smbclient` (paso 7) | Propietario `antosaco`, grupo `profesores` y `rw-rw----`: se han aplicado `force group` y `create mask` |
+| `prueba carpeta` y `prueba texto.txt` | Desde Windows | Lo mismo, y la carpeta tiene además `rws` en el grupo: ha heredado el setgid |
+| `prueba` y `texto.txt` | Desde la terminal del servidor (paso 6) | Permisos de la `umask` de `root`: las máscaras de Samba no se aplican |
+
+> **Nota:** El `+` al final de los permisos de lo creado desde Windows indica que el fichero tiene **ACL** (documento 28 de los apuntes de Linux). Windows envía sus propios permisos al crear un fichero, y Samba los traduce a ACL de Linux para conservarlos. Se pueden ver con `getfacl`:
+>
+> ```bash
+> root@standalone:/srv/samba/docs# getfacl 'prueba texto.txt'
+> ```
 
 > **Nota — Cambiar el grupo de trabajo en Windows:** Si en `smb.conf` cambias `workgroup = WORKGROUP` por otro nombre (por ejemplo, `workgroup = AULA`), puedes ajustar el mismo grupo en Windows 11 así:
-
-- **Entorno gráfico:** ve a **Inicio** → **Configuración** → **Sistema** → **Información** → **Dominio o grupo de trabajo** *(o pulsa `Win + R` y ejecuta `sysdm.cpl`)*. En la pestaña **Nombre de equipo**, pulsa **Cambiar...**, escribe el nuevo nombre en **Grupo de trabajo**, acepta y **reinicia Windows**.
-- **PowerShell (como Administrador):**
-
-```powershell
-Add-Computer -WorkgroupName "AULA" -Restart
-```
+>
+> - **Entorno gráfico:** ve a **Inicio** → **Configuración** → **Sistema** → **Información** → **Dominio o grupo de trabajo** *(o pulsa `Win + R` y ejecuta `sysdm.cpl`)*. En la pestaña **Nombre de equipo**, pulsa **Cambiar...**, escribe el nuevo nombre en **Grupo de trabajo**, acepta y **reinicia Windows**.
+> - **PowerShell (como Administrador):**
+>
+> ```powershell
+> Add-Computer -WorkgroupName "AULA" -Restart
+> ```
 
 **Paso 9 — Supervisar ambos clientes conectados a la vez desde Ubuntu Server**
 
-Deja abiertas las conexiones desde **Windows** (`192.168.100.20`, por ejemplo con `profe2`) y desde **Debian 13** (`192.168.100.30`, por ejemplo con el recurso montado como `antosaco`), y ejecuta en **Ubuntu Server**:
+Deja abiertas las conexiones desde **Windows** (`192.168.100.30`, por ejemplo con `profe2`) y desde **Debian 13** (`192.168.100.20`, por ejemplo con el recurso montado como `antosaco`), y ejecuta en **Ubuntu Server**:
 
 ```bash
-root@standalone:~# smbstatus                        # Conexiones activas: deben verse 192.168.100.20 y 192.168.100.30
+root@standalone:~# smbstatus                        # Conexiones activas: deben verse 192.168.100.30 y 192.168.100.20
 root@standalone:~# smbstatus -b                     # Solo los usuarios conectados
 root@standalone:~# smbcontrol smbd ping             # ¿Responde smbd?
 root@standalone:~# smbpasswd -d profe2              # Bloquear temporalmente a un usuario
