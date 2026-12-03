@@ -25,11 +25,10 @@
    - 5.3. [Crear un alumno de FP](#53-crear-un-alumno-de-fp)
    - 5.4. [Crear varios alumnos en un solo fichero LDIF](#54-crear-varios-alumnos-en-un-solo-fichero-ldif)
    - 5.5. [Crear los profesores del departamento de informática](#55-crear-los-profesores-del-departamento-de-informática)
-   - 5.6. [Provisionar los directorios home en el servidor](#56-provisionar-los-directorios-home-en-el-servidor)
-   - 5.7. [Comprobar las credenciales con ldapwhoami](#57-comprobar-las-credenciales-con-ldapwhoami)
-   - 5.8. [Modificar atributos de un usuario](#58-modificar-atributos-de-un-usuario)
-   - 5.9. [Cambiar la contraseña de un usuario](#59-cambiar-la-contraseña-de-un-usuario)
-   - 5.10. [Eliminar un usuario](#510-eliminar-un-usuario)
+   - 5.6. [Comprobar las credenciales con ldapwhoami](#56-comprobar-las-credenciales-con-ldapwhoami)
+   - 5.7. [Modificar atributos de un usuario](#57-modificar-atributos-de-un-usuario)
+   - 5.8. [Cambiar la contraseña de un usuario](#58-cambiar-la-contraseña-de-un-usuario)
+   - 5.9. [Eliminar un usuario](#59-eliminar-un-usuario)
 6. [Gestión de Grupos](#6-gestión-de-grupos)
    - 6.1. [Grupos principales, grupos de curso y OUs](#61-grupos-principales-grupos-de-curso-y-ous)
    - 6.2. [Crear los grupos](#62-crear-los-grupos)
@@ -1005,6 +1004,15 @@ userPassword: {SSHA}QCGzA6uUNc2QC0Y4NVAGMOJj92D6mv85
 | `loginShell` | `/bin/bash` | Shell por defecto al iniciar sesión |
 | `userPassword` | `{SSHA}...` | Hash de la contraseña generado con `slappasswd` |
 
+> **Importante:** La entrada de `a.garcia` solo indica su grupo **principal**, `alumnos`, con el atributo `gidNumber`. Su grupo de curso, `smr1`, no aparece aquí: en los grupos `posixGroup`, la pertenencia a un grupo secundario se indica **en la entrada del grupo**, con un atributo `memberUid` por cada miembro, y no en la del usuario. Se hace en el apartado 6.2, al crear el grupo `smr1` con la línea `memberUid: a.garcia`. Es el mismo reparto que en un Linux sin LDAP:
+>
+> | Pertenencia | Dónde se indica en LDAP | Equivale en Linux a |
+> |-------------|-------------------------|---------------------|
+> | Grupo principal (`alumnos`) | En la entrada del **usuario**: `gidNumber: 10000` | El campo 4 de la línea del usuario en `/etc/passwd` |
+> | Grupo secundario (`smr1`) | En la entrada del **grupo** `cn=smr1`: `memberUid: a.garcia` | El campo 4 de la línea del grupo en `/etc/group` |
+>
+> El cliente junta las dos informaciones: `id a.garcia` mostrará los dos grupos (apartado 10.8, prueba 5).
+
 Importar el alumno al directorio:
 
 ```bash
@@ -1030,6 +1038,8 @@ Contenido del fichero `/root/ldif_ies/alumnos-todos.ldif`:
 
 ```ldif
 # === ALUMNOS (uidNumber: 10001-19999 | gidNumber: 10000 alumnos) ===
+# El gidNumber solo indica el grupo principal. El grupo de curso de cada
+# alumno se indica en el apartado 6.2, con memberUid en la entrada del grupo.
 
 # --- SMR1 ---
 dn: uid=c.lopez,ou=SMR1,ou=alumnos,ou=usuarios,dc=ies,dc=local
@@ -1167,68 +1177,7 @@ root@ldap:~# ldapadd -c -x -H ldap://localhost -D "cn=admin,dc=ies,dc=local" -W 
 
 ---
 
-### 5.6. Provisionar los directorios home en el servidor
-
-**SERVIDOR**
-
-LDAP almacena el atributo `homeDirectory` de cada usuario, pero **no crea el directorio**: eso es responsabilidad del administrador. Por tanto, el alta completa de un usuario consta de dos pasos: crear su entrada en el directorio (LDIF) y **provisionar su home en el servidor**. Estos directorios serán los que en el [documento 03](./03_perfiles_moviles.md) se exporten por NFS para los perfiles móviles, de modo que el alumno encuentre siempre sus ficheros inicie sesión donde inicie sesión.
-
-Crear primero la estructura base:
-
-```bash
-root@ldap:~# mkdir -p /home/alumnos /home/profesores
-```
-
-Provisionar el home de `a.garcia`: se crea el directorio, se copia la plantilla de `/etc/skel` (ficheros de configuración iniciales como `.bashrc` o `.profile`) y se asigna propietario y permisos. Obsérvese que el `chown` usa directamente los **números** UID:GID de la alumna:
-
-```bash
-root@ldap:~# mkdir /home/alumnos/a.garcia
-root@ldap:~# cp -r /etc/skel/. /home/alumnos/a.garcia/
-root@ldap:~# chown -R 10001:10000 /home/alumnos/a.garcia
-root@ldap:~# chmod 700 /home/alumnos/a.garcia
-```
-
-> **Nota:** El `chown` se hace con los números en crudo (`10001:10000`) porque el servidor no es cliente de su propio LDAP: no sabe resolver el nombre `a.garcia`. No es ningún problema: en los permisos de Linux lo único que existe realmente son los números, como se vio al estudiar los UID. Por el mismo motivo, `ls -l` en el servidor mostrará los propietarios como números y no como nombres.
-
-Para el resto de usuarios puede repetirse el proceso uno a uno o utilizar un pequeño bucle que lea `nombre:uid:gid` de cada usuario:
-
-```bash
-root@ldap:~# for u in c.lopez:10002:10000 l.moreno:10003:10000 m.fernandez:10004:10000 j.martin:10005:10000; do
-  IFS=: read nombre uid gid <<< "$u"
-  mkdir -p /home/alumnos/$nombre
-  cp -r /etc/skel/. /home/alumnos/$nombre/
-  chown -R $uid:$gid /home/alumnos/$nombre
-  chmod 700 /home/alumnos/$nombre
-done
-```
-
-```bash
-root@ldap:~# for u in p.rodriguez:20001:20000 l.sanchez:20002:20000; do
-  IFS=: read nombre uid gid <<< "$u"
-  mkdir -p /home/profesores/$nombre
-  cp -r /etc/skel/. /home/profesores/$nombre/
-  chown -R $uid:$gid /home/profesores/$nombre
-  chmod 700 /home/profesores/$nombre
-done
-```
-
-Verificar el resultado; los propietarios aparecen como UID/GID numéricos, tal y como se explicó en la nota anterior:
-
-```bash
-root@ldap:~# ls -ln /home/alumnos/
-total 20
-drwx------ 2 10001 10000 4096 ago 19 18:02 a.garcia
-drwx------ 2 10002 10000 4096 ago 19 18:04 c.lopez
-drwx------ 2 10005 10000 4096 ago 19 18:04 j.martin
-drwx------ 2 10003 10000 4096 ago 19 18:04 l.moreno
-drwx------ 2 10004 10000 4096 ago 19 18:04 m.fernandez
-```
-
-> **Importante:** A partir de ahora, cada vez que se dé de alta un usuario nuevo en LDAP debe provisionarse también su home siguiendo estos pasos. Un usuario sin home provisionado podrá autenticarse, pero no tendrá dónde guardar sus ficheros cuando los homes se sirvan por NFS.
-
----
-
-### 5.7. Comprobar las credenciales con ldapwhoami
+### 5.6. Comprobar las credenciales con ldapwhoami
 
 Antes de configurar ningún cliente conviene comprobar, en el propio servidor, que la contraseña de un usuario funciona. `ldapwhoami` se autentica contra el directorio con el DN y la contraseña indicados y, si son correctos, responde con la identidad con la que ha entrado:
 
@@ -1250,7 +1199,7 @@ ldap_bind: Invalid credentials (49)
 
 ---
 
-### 5.8. Modificar atributos de un usuario
+### 5.7. Modificar atributos de un usuario
 
 Como indicamos antes, para modificar una entrada existente se usa `ldapmodify` con un fichero LDIF especial que describe qué atributo se quiere cambiar y cómo. La sintaxis incluye el campo `changetype: modify` y la operación concreta.
 
@@ -1291,7 +1240,7 @@ root@ldap:~# ldapmodify -x -H ldap://localhost -D "cn=admin,dc=ies,dc=local" -W 
 
 ---
 
-### 5.9. Cambiar la contraseña de un usuario
+### 5.8. Cambiar la contraseña de un usuario
 
 El comando `ldappasswd` gestiona el cambio de contraseñas en el directorio. Es preferible a modificar el atributo `userPassword` directamente con `ldapmodify`, ya que `ldappasswd` se encarga automáticamente de generar el hash correcto.
 
@@ -1321,7 +1270,7 @@ root@ldap:~# ldappasswd -x -H ldap://localhost -D "uid=a.garcia,ou=SMR1,ou=alumn
 
 ---
 
-### 5.10. Eliminar un usuario
+### 5.9. Eliminar un usuario
 
 El comando `ldapdelete` elimina una entrada del directorio indicando su DN completo. La operación es instantánea e irreversible. Para no perder a ninguno de los usuarios del centro, crearemos primero un usuario desechable de prueba, `b.temporal`, con el siguiente número libre del rango de alumnos, y lo eliminaremos a continuación:
 
@@ -1362,7 +1311,7 @@ root@ldap:~# ldapdelete -x -H ldap://localhost -D "cn=admin,dc=ies,dc=local" -W 
 
 > **Advertencia:** LDAP no tiene papelera de reciclaje ni pide confirmación. Antes de ejecutar `ldapdelete`, verificar el DN exacto realizando primero una búsqueda con `ldapsearch` para visualizar la entrada que se va a eliminar.
 
-> **Nota:** Al dar de baja un usuario real hay que completar la baja a mano: borrar o archivar su home en el servidor y quitarlo de los grupos de curso a los que perteneciera (apartado 6.4). LDAP no hace nada de esto automáticamente.
+> **Nota:** Al dar de baja un usuario real hay que completar la baja a mano: borrar o archivar su directorio personal y quitarlo de los grupos de curso a los que perteneciera (apartado 6.4). LDAP no hace nada de esto automáticamente.
 
 En estos momentos, el estado del directorio debería ser similar al siguiente:
 
@@ -1919,7 +1868,7 @@ Una vez guardado el perfil, se vuelve a la pantalla de inicio de sesión. Ahora 
 ![Lista de alumnos](./recursos/LDAP/imagenes/11.png)
 ![Lista de alumnos de SMR1](./recursos/LDAP/imagenes/12.png)
 
-> **Importante:** LAM crea la entrada del usuario en el directorio, pero no su home en el servidor. Después de crear un usuario desde LAM, hay que provisionar su home como se explica en el apartado 5.6, con su `uidNumber` y el GID `10000`.
+> **Importante:** LAM crea la entrada del usuario en el directorio, pero no su directorio personal. Cuando se usen perfiles móviles, habrá que crearlo en el servidor, con su `uidNumber` y el GID `10000`, como se explica en el apartado 3.2 del [documento 03](./03_perfiles_moviles.md).
 
 ---
 
@@ -2115,6 +2064,9 @@ memberUid: j.martin
 
 # =============================================================================
 # BLOQUE 5 — ALUMNOS (en la OU de su curso, todos con gidNumber 10000)
+# El gidNumber solo indica el grupo PRINCIPAL de cada alumno (alumnos).
+# Su grupo de curso (smr1, smr2, fpb1 o fpb2) NO aparece en su entrada:
+# se indica en el BLOQUE 4, con una línea memberUid en la entrada del grupo.
 # =============================================================================
 
 # --- SMR1 ---
@@ -2246,6 +2198,8 @@ userPassword: {SSHA}QCGzA6uUNc2QC0Y4NVAGMOJj92D6mv85
 
 El fichero recrea el escenario inicial: `m.fernandez` vuelve a estar en FPB1, como antes del paso de curso del apartado 6.5.
 
+> **Recuerda:** En el bloque 5, cada alumno solo lleva su grupo principal (`gidNumber: 10000`, el grupo `alumnos`). Su grupo de curso se indica en el bloque 4: por ejemplo, `a.garcia` pertenece a `smr1` porque la entrada `cn=smr1` tiene la línea `memberUid: a.garcia`. Así, `a.garcia` pertenece a los dos grupos, como se explica en el apartado 5.3. Para ver todos los grupos de curso de un usuario en el servidor: `ldapsearch -xLLL -H ldap://localhost -b "ou=grupos,dc=ies,dc=local" "(memberUid=a.garcia)" cn`.
+
 ---
 
 ### 9.4. Importar el fichero
@@ -2292,7 +2246,7 @@ root@ldap:~# ldapsearch -xLLL -H ldap://localhost -b "dc=ies,dc=local" dn | grep
 22
 ```
 
-> **Recuerda:** La carga total recrea exactamente los mismos usuarios, con los mismos UID y GID, por lo que los homes provisionados en el apartado 5.6 siguen siendo válidos sin cambios. Si se añaden usuarios nuevos (por LDIF o desde LAM), hay que provisionar su home en el servidor como se explicó en dicho apartado.
+> **Recuerda:** La carga total recrea exactamente los mismos usuarios, con los mismos UID y GID. Por eso, si ya se han creado sus homes en el servidor para los perfiles móviles (apartado 3.2 del [documento 03](./03_perfiles_moviles.md)), siguen siendo válidos sin cambios.
 
 ---
 
@@ -2436,7 +2390,7 @@ dn: dc=ies,dc=local
 
 ```
 
-`-s base` limita la búsqueda a la propia raíz, así que basta con que devuelva su DN. También se puede comprobar una contraseña desde el cliente con `ldapwhoami`, igual que en el servidor (apartado 5.7), cambiando `localhost` por `192.168.100.10`.
+`-s base` limita la búsqueda a la propia raíz, así que basta con que devuelva su DN. También se puede comprobar una contraseña desde el cliente con `ldapwhoami`, igual que en el servidor (apartado 5.6), cambiando `localhost` por `192.168.100.10`.
 
 ---
 
@@ -2655,7 +2609,7 @@ root@cliente:~# pam-auth-update
 
 **CLIENTE**
 
-Cuando un usuario inicia sesión, el sistema lo sitúa en el directorio de su atributo `homeDirectory`. Los homes definitivos de los usuarios están provisionados en el **servidor** (apartado 5.6) y en el [documento 03](./03_perfiles_moviles.md) se servirán por NFS. Sin embargo, mientras no exista ese montaje, el directorio `/home/alumnos/a.garcia` no existe en el disco del cliente, y la sesión empezaría en un directorio inexistente.
+Cuando un usuario inicia sesión, el sistema lo sitúa en el directorio de su atributo `homeDirectory`. En el [documento 03](./03_perfiles_moviles.md), los homes de los usuarios se crearán en el **servidor** y se servirán por NFS. Mientras no exista ese montaje, el directorio `/home/alumnos/a.garcia` no existe en el disco del cliente, y la sesión empezaría en un directorio inexistente.
 
 Para que la práctica funcione de forma autónoma, se añade a la fase `session` el módulo `pam_mkhomedir.so`, que crea automáticamente el directorio la primera vez que el usuario inicia sesión, copiando la plantilla de `/etc/skel`:
 
@@ -2685,7 +2639,7 @@ root@cliente:~# mkdir -p /home/alumnos
 root@cliente:~# mkdir -p /home/profesores
 ```
 
-> **Nota — de cara a los perfiles móviles:** Con esta configuración provisional, cada cliente crea el home localmente en su propio disco: el alumno tiene un home distinto en cada equipo. En el [documento 03](./03_perfiles_moviles.md), el servidor exportará `/home/alumnos` y `/home/profesores` por NFS y los clientes los montarán en esas mismas rutas: los homes reales pasarán a ser los provisionados en el servidor (apartado 5.6), y los homes locales creados por `pam_mkhomedir` quedarán ocultos bajo el montaje. Esta es la razón por la que los homes se provisionan en el servidor: `pam_mkhomedir` se ejecuta como root en el cliente y, con la opción por defecto `root_squash` de NFS, no podría crear directorios dentro del montaje. Al existir ya los homes (el módulo solo actúa cuando el directorio no existe), la exportación NFS puede mantener `root_squash` sin renunciar a la seguridad.
+> **Nota — de cara a los perfiles móviles:** Con esta configuración provisional, cada cliente crea el home localmente en su propio disco: el alumno trabaja en el cliente y tiene un home distinto en cada equipo. En el [documento 03](./03_perfiles_moviles.md) se crean los homes de los usuarios en el servidor, que los exporta por NFS, y los clientes los montan en `/home/alumnos` y `/home/profesores`: a partir de entonces el alumno trabaja en el servidor, y los homes locales creados por `pam_mkhomedir` quedan ocultos bajo el montaje. Los homes del servidor se crean a mano, y no con `pam_mkhomedir`, porque el módulo se ejecuta como `root` en el cliente y, con la opción por defecto `root_squash` de NFS, no podría crear directorios dentro del montaje.
 
 ---
 
@@ -2792,6 +2746,6 @@ Si alguna prueba falla, lo primero es saber qué pieza falla, siguiendo el mismo
 |---------|-----------------|---------------|
 | `ldapsearch` desde el cliente no responde | Red o servidor | `ping 192.168.100.10` y que `slapd` esté activo en el servidor |
 | `getent passwd a.garcia` no devuelve nada | SSSD o NSS | `systemctl status sssd`, los permisos de `sssd.conf`, la línea `passwd` de `/etc/nsswitch.conf` y `journalctl -u sssd -f` |
-| `getent` funciona, pero la contraseña no se acepta | La contraseña o PAM | Primero, `ldapwhoami` con ese usuario (apartado 5.7): si falla, el problema es la contraseña en el directorio; si funciona, revisar `pam_sss` en `/etc/pam.d/common-auth` |
+| `getent` funciona, pero la contraseña no se acepta | La contraseña o PAM | Primero, `ldapwhoami` con ese usuario (apartado 5.6): si falla, el problema es la contraseña en el directorio; si funciona, revisar `pam_sss` en `/etc/pam.d/common-auth` |
 | La contraseña se acepta, pero aparece `No directory, logging in with HOME=/` | La fase `session` | La línea de `pam_mkhomedir` en `common-session` y que exista `/home/alumnos` |
 | Se ha cambiado algo en el directorio y el cliente sigue mostrando lo anterior | La caché de SSSD | `sss_cache -E` y `systemctl restart sssd` |

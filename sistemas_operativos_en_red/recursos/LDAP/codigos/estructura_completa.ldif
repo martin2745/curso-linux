@@ -106,6 +106,9 @@ memberUid: j.martin
 
 # =============================================================================
 # BLOQUE 5 — ALUMNOS (en la OU de su curso, todos con gidNumber 10000)
+# El gidNumber solo indica el grupo PRINCIPAL de cada alumno (alumnos).
+# Su grupo de curso (smr1, smr2, fpb1 o fpb2) NO aparece en su entrada:
+# se indica en el BLOQUE 4, con una línea memberUid en la entrada del grupo.
 # =============================================================================
 
 # --- SMR1 ---

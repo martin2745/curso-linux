@@ -11,8 +11,9 @@
    - [2.3. Comprobaciones en el cliente](#23-comprobaciones-en-el-cliente)
 3. [Configuración del servidor NFS](#3-configuración-del-servidor-nfs)
    - [3.1. Instalación del servicio](#31-instalación-del-servicio)
-   - [3.2. Exportación de los directorios home](#32-exportación-de-los-directorios-home)
-   - [3.3. Aplicación y verificación de las exportaciones](#33-aplicación-y-verificación-de-las-exportaciones)
+   - [3.2. Creación de los homes en el servidor](#32-creación-de-los-homes-en-el-servidor)
+   - [3.3. Exportación de los directorios home](#33-exportación-de-los-directorios-home)
+   - [3.4. Aplicación y verificación de las exportaciones](#34-aplicación-y-verificación-de-las-exportaciones)
 4. [Preparación del cliente](#4-preparación-del-cliente)
    - [4.1. Instalación del cliente NFS](#41-instalación-del-cliente-nfs)
    - [4.2. Retirada de los homes locales](#42-retirada-de-los-homes-locales)
@@ -127,27 +128,6 @@ root@ldap:~# systemctl is-active slapd
 active
 ```
 
-Comprobar que los homes provisionados en el apartado 5.6 del [documento 01](./01_ldap-slapd.md) existen y conservan sus propietarios numéricos:
-
-```bash
-root@ldap:~# ls -ln /home/alumnos/
-total 20
-drwx------ 2 10001 10000 4096 ago 19 18:02 a.garcia
-drwx------ 2 10002 10000 4096 ago 19 18:04 c.lopez
-drwx------ 2 10005 10000 4096 ago 19 18:04 j.martin
-drwx------ 2 10003 10000 4096 ago 19 18:04 l.moreno
-drwx------ 2 10004 10000 4096 ago 19 18:04 m.fernandez
-
-root@ldap:~# ls -ln /home/profesores/
-total 8
-drwx------ 2 20002 20000 4096 ago 19 18:05 l.sanchez
-drwx------ 2 20001 20000 4096 ago 19 18:05 p.rodriguez
-```
-
-> **Importante:** Si algún usuario del directorio no tiene su home provisionado aquí, debe crearse **antes** de continuar (`mkdir`, copia de `/etc/skel`, `chown` numérico y `chmod 700`). Un usuario sin home en el servidor podrá autenticarse en el cliente, pero iniciará sesión en un directorio inexistente.
-
-> **Recuerda:** Los propietarios se muestran como números (`10001`, `10000`) porque el servidor no es cliente de su propio LDAP y no sabe traducir esos identificadores a nombres. Es exactamente el comportamiento explicado en la sección [El problema de los usuarios y los UID](./02_NFS.md#6-el-problema-de-los-usuarios-y-los-uid) de los apuntes de NFS.
-
 ### 2.3. Comprobaciones en el cliente
 
 **CLIENTE**
@@ -193,7 +173,89 @@ active
 
 > **Nota:** En un centro real, el servidor de directorio y el servidor de ficheros suelen ser máquinas distintas por motivos de rendimiento y disponibilidad. En esta práctica se concentran en un único equipo para simplificar el escenario, pero la configuración es idéntica: solo cambiaría la dirección IP a la que apuntan los clientes.
 
-### 3.2. Exportación de los directorios home
+### 3.2. Creación de los homes en el servidor
+
+**SERVIDOR**
+
+LDAP almacena el atributo `homeDirectory` de cada usuario, pero **no crea el directorio**: solo indica una ruta, `/home/alumnos/a.garcia`, que cada equipo busca en su propio disco. Hasta ahora, en el [documento 01](./01_ldap-slapd.md), los alumnos trabajaban en un home que el módulo `pam_mkhomedir` creaba en el disco del cliente. Para los perfiles móviles, los homes tienen que estar en el **servidor**, que los exportará por NFS. Hay que crearlos a mano, antes de exportarlos.
+
+> **Importante:** Los homes del servidor se crean a mano, y no dejando que los cree `pam_mkhomedir` desde el cliente, porque ese módulo se ejecuta como `root` en el cliente, y con la opción `root_squash` de NFS el `root` del cliente no puede crear directorios en el servidor (apartado 3.3).
+
+Se crea primero la estructura base:
+
+```bash
+root@ldap:~# mkdir -p /home/alumnos /home/profesores
+```
+
+Para crear el home de `a.garcia`, se crea el directorio, se copia la plantilla de `/etc/skel` (ficheros de configuración iniciales como `.bashrc` o `.profile`) y se asignan propietario y permisos. Obsérvese que el `chown` usa directamente los **números** UID:GID de la alumna:
+
+```bash
+root@ldap:~# mkdir /home/alumnos/a.garcia
+root@ldap:~# cp -r /etc/skel/. /home/alumnos/a.garcia/
+root@ldap:~# chown -R 10001:10000 /home/alumnos/a.garcia
+root@ldap:~# chmod 700 /home/alumnos/a.garcia
+```
+
+| Orden | Descripción |
+|-------|-------------|
+| `mkdir /home/alumnos/a.garcia` | Crea el directorio en la ruta que indica su `homeDirectory` |
+| `cp -r /etc/skel/. ...` | Copia el contenido de la plantilla, incluidos los ficheros ocultos (por eso se usa `/etc/skel/.` y no `/etc/skel/*`) |
+| `chown -R 10001:10000` | Asigna como propietario el `uidNumber` de la alumna y como grupo su `gidNumber` (`alumnos`) |
+| `chmod 700` | Solo la propietaria puede acceder a su home |
+
+> **Nota:** El `chown` se hace con los números en crudo (`10001:10000`) porque el servidor no es cliente de su propio LDAP: no sabe resolver el nombre `a.garcia`. No es ningún problema: en los permisos de Linux lo único que existe realmente son los números, como se explica en la sección [El problema de los usuarios y los UID](./02_NFS.md#6-el-problema-de-los-usuarios-y-los-uid) de los apuntes de NFS. Por el mismo motivo, `ls -l` en el servidor mostrará los propietarios como números y no como nombres.
+
+Para el resto de usuarios puede repetirse el proceso uno a uno o utilizar un pequeño bucle que lea `nombre:uid:gid` de cada usuario:
+
+```bash
+root@ldap:~# for u in c.lopez:10002:10000 l.moreno:10003:10000 m.fernandez:10004:10000 j.martin:10005:10000; do
+  IFS=: read nombre uid gid <<< "$u"
+  mkdir -p /home/alumnos/$nombre
+  cp -r /etc/skel/. /home/alumnos/$nombre/
+  chown -R $uid:$gid /home/alumnos/$nombre
+  chmod 700 /home/alumnos/$nombre
+done
+```
+
+```bash
+root@ldap:~# for u in p.rodriguez:20001:20000 l.sanchez:20002:20000; do
+  IFS=: read nombre uid gid <<< "$u"
+  mkdir -p /home/profesores/$nombre
+  cp -r /etc/skel/. /home/profesores/$nombre/
+  chown -R $uid:$gid /home/profesores/$nombre
+  chmod 700 /home/profesores/$nombre
+done
+```
+
+Se comprueba el resultado. Los propietarios aparecen como UID y GID numéricos, tal y como se explicó en la nota anterior:
+
+```bash
+root@ldap:~# ls -ln /home/alumnos/
+total 20
+drwx------ 2 10001 10000 4096 ago 19 18:02 a.garcia
+drwx------ 2 10002 10000 4096 ago 19 18:04 c.lopez
+drwx------ 2 10005 10000 4096 ago 19 18:04 j.martin
+drwx------ 2 10003 10000 4096 ago 19 18:04 l.moreno
+drwx------ 2 10004 10000 4096 ago 19 18:04 m.fernandez
+
+root@ldap:~# ls -ln /home/profesores/
+total 8
+drwx------ 2 20002 20000 4096 ago 19 18:05 l.sanchez
+drwx------ 2 20001 20000 4096 ago 19 18:05 p.rodriguez
+```
+
+> **Nota — ¿Por qué números y no nombres?** En el disco, Linux nunca guarda el nombre del propietario: el inodo de cada fichero solo contiene su **UID** y su **GID**. El nombre que muestra normalmente `ls -l` lo traduce `ls` en el momento, preguntando al sistema (NSS) cómo se llama cada número. Aquí se ven números por dos motivos:
+>
+> - La opción `-n` de `ls` obliga a mostrar los números, para comprobar que coinciden con los `uidNumber` y `gidNumber` del directorio.
+> - Además, el servidor **no consulta su propio LDAP**: no tiene SSSD configurado, así que solo conoce los usuarios de `/etc/passwd` y `/etc/group`. Incluso con `ls -l`, sin `-n`, seguiría mostrando `10001 10000`.
+>
+> En el cliente, que sí consulta LDAP a través de SSSD, estos mismos directorios aparecen con nombres (`a.garcia alumnos`), como se comprueba en el apartado 6.1. Son los mismos números, traducidos por un equipo que sí sabe a quién corresponden.
+>
+> Si se quisiera ver los nombres también en el servidor, bastaría con configurar SSSD en él igual que en el cliente (apartado 10 del [documento 01](./01_ldap-slapd.md)), con `ldap_uri = ldap://localhost`. En esta práctica no se hace a propósito: el servidor solo almacena los datos y no necesita conocer a los usuarios, y así los alumnos no pueden iniciar sesión en él.
+
+> **Importante:** A partir de ahora, cada vez que se dé de alta un usuario nuevo en LDAP, ya sea con un fichero LDIF o desde LAM, hay que crear también su home en el servidor siguiendo estos pasos. Un usuario sin home en el servidor podrá autenticarse en el cliente, pero iniciará sesión en un directorio inexistente.
+
+### 3.3. Exportación de los directorios home
 
 **SERVIDOR**
 
@@ -221,11 +283,11 @@ Añadir al final del fichero las siguientes líneas:
 | `no_subtree_check` | Se exporta un subdirectorio (`/home/alumnos`) y no una partición completa; esta opción evita la sobrecarga y los fallos al renombrar ficheros abiertos. |
 | `root_squash` | El `root` de un equipo del aula queda degradado a `nobody` sobre la exportación: no puede leer ni manipular los homes de los usuarios. |
 
-> **Importante:** Mantener `root_squash` es posible precisamente porque los homes ya están creados en el servidor. Si se hubiese dejado que el cliente los creara con `pam_mkhomedir`, habría hecho falta `no_root_squash` —el módulo se ejecuta como root en el cliente— y cualquier alumno con privilegios de administrador en un PC del aula tendría control total sobre los ficheros de todos sus compañeros.
+> **Importante:** Mantener `root_squash` es posible precisamente porque los homes ya están creados en el servidor (apartado 3.2). Si se hubiese dejado que el cliente los creara con `pam_mkhomedir`, habría hecho falta `no_root_squash` —el módulo se ejecuta como root en el cliente— y cualquier alumno con privilegios de administrador en un PC del aula tendría control total sobre los ficheros de todos sus compañeros.
 
 > **Recuerda:** La tabla completa de opciones de `/etc/exports` (`ro`, `all_squash`, `anonuid`, `secure`, `async`…) está en los apuntes de [NFS](./02_NFS.md#3-instalación-del-servidor-nfs).
 
-### 3.3. Aplicación y verificación de las exportaciones
+### 3.4. Aplicación y verificación de las exportaciones
 
 **SERVIDOR**
 
@@ -631,8 +693,8 @@ El documento debe constar de los siguientes elementos:
 
 Pasos a realizar:
 
-- a) Comprueba y documenta el estado de partida: servicio LDAP activo, homes provisionados en el servidor y resolución de usuarios en el cliente.
-- b) Instala y configura el servidor NFS exportando `/home/alumnos` y `/home/profesores` únicamente a la red del aula. Justifica cada una de las opciones de exportación elegidas.
+- a) Comprueba y documenta el estado de partida: servicio LDAP activo y resolución de usuarios en el cliente.
+- b) Crea en el servidor los homes de todos los usuarios del directorio, e instala y configura el servidor NFS exportando `/home/alumnos` y `/home/profesores` únicamente a la red del aula. Justifica cada una de las opciones de exportación elegidas.
 - c) Prepara el cliente: retira los homes locales, desactiva `pam_mkhomedir` y explica por qué es necesario hacerlo.
 - d) Configura el montaje permanente de ambos recursos y demuestra que sobrevive a un reinicio del equipo.
 - e) Verifica el perfil móvil: inicia sesión con un alumno, crea un fichero y comprueba desde el servidor que se ha escrito allí con el UID correcto.
@@ -644,7 +706,7 @@ Pasos a realizar:
 | Apartado | Puntuación |
 |---|---|
 | a) Comprobaciones del estado de partida | 0,5 puntos |
-| b) Servidor NFS y exportaciones justificadas | 1,5 puntos |
+| b) Homes en el servidor, servidor NFS y exportaciones justificadas | 1,5 puntos |
 | c) Preparación del cliente y justificación de `pam_mkhomedir` | 1 punto |
 | d) Montaje permanente verificado tras reinicio | 1,25 puntos |
 | e) Verificación del perfil móvil | 1,25 puntos |
