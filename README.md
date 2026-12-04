@@ -44,6 +44,7 @@ Linux es conocido por su **seguridad, estabilidad y flexibilidad**, característ
 | | Documento | De qué trata |
 |:-:|---|---|
 | 00 | [Instalación de Debian](./apuntes/00_Instalacion_Debian.md) | Instalación paso a paso en una máquina virtual: idioma, red, usuarios, particionado y programas. |
+| 00 | [Instalación de Ubuntu Desktop](./apuntes/00_Instalacion_Ubuntu.md) | Instalación paso a paso de Ubuntu Desktop 26.04 LTS: opciones del instalador, disco, cifrado y diferencias con Debian. |
 | 01 | [Sistema de ficheros de Linux](./apuntes/01_Sistema_De_Ficheros.md) | La jerarquía de directorios (FHS), qué contiene cada carpeta, `/proc` y `/sys`, y criterios de particionado. |
 | 02 | [Entorno y variables de entorno](./apuntes/02_Entorno_y_variables_de_entorno_en_Linux.md) | Variables de shell y de entorno, `PATH` y los ficheros de configuración de Bash. |
 | 43 | [El editor vi y vim](./apuntes/43_Editor_vi_vim.md) | Modos, movimientos, edición, búsqueda y sustitución. |
