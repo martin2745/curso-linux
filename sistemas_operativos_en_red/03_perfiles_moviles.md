@@ -203,7 +203,7 @@ root@ldap:~# chmod 700 /home/alumnos/a.garcia
 | `chown -R 10001:10000` | Asigna como propietario el `uidNumber` de la alumna y como grupo su `gidNumber` (`alumnos`) |
 | `chmod 700` | Solo la propietaria puede acceder a su home |
 
-> **Nota:** El `chown` se hace con los números en crudo (`10001:10000`) porque el servidor no es cliente de su propio LDAP: no sabe resolver el nombre `a.garcia`. No es ningún problema: en los permisos de Linux lo único que existe realmente son los números, como se explica en la sección [El problema de los usuarios y los UID](./02_NFS.md#6-el-problema-de-los-usuarios-y-los-uid) de los apuntes de NFS. Por el mismo motivo, `ls -l` en el servidor mostrará los propietarios como números y no como nombres.
+> **Nota:** El `chown` se hace con los números en crudo (`10001:10000`) porque el servidor no es cliente de su propio LDAP: no sabe resolver el nombre `a.garcia`. No es ningún problema: en los permisos de Linux lo único que existe realmente son los números, como se explica en la sección [El problema de los usuarios: UID, GID e idmapd](./02_NFS.md#7-el-problema-de-los-usuarios-uid-gid-e-idmapd) de los apuntes de NFS. Por el mismo motivo, `ls -l` en el servidor mostrará los propietarios como números y no como nombres.
 
 Para el resto de usuarios puede repetirse el proceso uno a uno o utilizar un pequeño bucle que lea `nombre:uid:gid` de cada usuario:
 
@@ -251,7 +251,7 @@ drwx------ 2 20001 20000 4096 ago 19 18:05 p.rodriguez
 >
 > En el cliente, que sí consulta LDAP a través de SSSD, estos mismos directorios aparecen con nombres (`a.garcia alumnos`), como se comprueba en el apartado 6.1. Son los mismos números, traducidos por un equipo que sí sabe a quién corresponden.
 >
-> Si se quisiera ver los nombres también en el servidor, bastaría con configurar SSSD en él igual que en el cliente (apartado 10 del [documento 01](./01_ldap-slapd.md)), con `ldap_uri = ldap://localhost`. En esta práctica no se hace a propósito: el servidor solo almacena los datos y no necesita conocer a los usuarios, y así los alumnos no pueden iniciar sesión en él.
+> Si se quisiera ver los nombres también en el servidor, bastaría con configurar SSSD en él igual que en el cliente (apartado 10 del [documento 01](./01_ldap-slapd.md)). En esta práctica no se hace a propósito: el servidor solo almacena los datos y no necesita conocer a los usuarios, y así los alumnos no pueden iniciar sesión en él. Cambiará en el [documento 04](./04_seguridad_del_escenario_y_kerberos.md): con Kerberos, el servidor NFS sí necesita conocer a los usuarios, y se configura SSSD en él bloqueando el inicio de sesión.
 
 > **Importante:** A partir de ahora, cada vez que se dé de alta un usuario nuevo en LDAP, ya sea con un fichero LDIF o desde LAM, hay que crear también su home en el servidor siguiendo estos pasos. Un usuario sin home en el servidor podrá autenticarse en el cliente, pero iniciará sesión en un directorio inexistente.
 
@@ -285,7 +285,9 @@ Añadir al final del fichero las siguientes líneas:
 
 > **Importante:** Mantener `root_squash` es posible precisamente porque los homes ya están creados en el servidor (apartado 3.2). Si se hubiese dejado que el cliente los creara con `pam_mkhomedir`, habría hecho falta `no_root_squash` —el módulo se ejecuta como root en el cliente— y cualquier alumno con privilegios de administrador en un PC del aula tendría control total sobre los ficheros de todos sus compañeros.
 
-> **Recuerda:** La tabla completa de opciones de `/etc/exports` (`ro`, `all_squash`, `anonuid`, `secure`, `async`…) está en los apuntes de [NFS](./02_NFS.md#3-instalación-del-servidor-nfs).
+> **Recuerda:** La tabla completa de opciones de `/etc/exports` (`ro`, `all_squash`, `anonuid`, `secure`, `async`…) está en los apuntes de [NFS](./02_NFS.md#43-opciones-de-exportación).
+
+> **Advertencia:** Estas exportaciones usan el método de seguridad por defecto, `sec=sys`: el servidor se cree el UID que le declara cada cliente. Como se demostró en los apuntes de NFS ([Problema 3: cualquiera puede hacerse pasar por otro](./02_NFS.md#910-problema-3-cualquiera-puede-hacerse-pasar-por-otro)), cualquiera que sea root en un equipo de la red puede suplantar a un alumno y acceder a su home. Se acepta en este documento para centrarse en el funcionamiento de los perfiles móviles, y se corrige en el [documento 04](./04_seguridad_del_escenario_y_kerberos.md) con Kerberos (`sec=krb5p`).
 
 ### 3.4. Aplicación y verificación de las exportaciones
 
@@ -499,7 +501,7 @@ drwx------ 2 m.fernandez alumnos 4096 ago 19 18:04 m.fernandez
 
 Los mismos directorios que en el servidor aparecían como `10001 10000` se muestran ahora con nombres (`a.garcia`, `alumnos`). No ha cambiado nada en el disco: lo único que viaja por NFS siguen siendo los números, pero el cliente **sí** es capaz de traducirlos porque consulta LDAP a través de SSSD.
 
-> **Recuerda:** Esta es la demostración práctica de por qué LDAP debe implantarse antes que NFS. Sin un directorio centralizado, cada equipo traduciría el UID 10001 según su fichero `/etc/passwd` local y el mismo directorio parecería pertenecer a personas distintas en cada máquina.
+> **Recuerda:** Esta es la demostración práctica de por qué LDAP debe implantarse antes que NFS. Sin un directorio centralizado, cada equipo traduciría el UID 10001 según su fichero `/etc/passwd` local y el mismo directorio parecería pertenecer a personas distintas en cada máquina. Es exactamente lo que se vio en los apuntes de NFS con `pepe` y `martin` ([Problema 2: los UID y GID no coinciden](./02_NFS.md#98-problema-2-los-uid-y-gid-no-coinciden)), aquí resuelto con LDAP.
 
 ### 6.2. Prueba de sesión
 
@@ -655,7 +657,8 @@ root@cliente:~# df -h | grep a.garcia
 |---|---|---|
 | El usuario inicia sesión pero aparece `Could not chdir to home directory` | El montaje NFS no está activo o el usuario no tiene home provisionado en el servidor | `df -h \| grep nfs` en el cliente y `ls -ln /home/alumnos/` en el servidor |
 | El inicio de sesión se queda bloqueado | El servidor NFS no responde y el montaje es de tipo `hard` sin `automount` | Comprobar `ping 192.168.100.10` y `showmount -e 192.168.100.10`; añadir `x-systemd.automount` |
-| Los ficheros aparecen como propiedad de `nobody` | La exportación tiene `all_squash`, o el UID del usuario no coincide en ambas máquinas | Revisar `/etc/exports` y comparar `id usuario` en cliente y `ls -ln` en servidor |
+| Los ficheros aparecen como propiedad de `nobody` | La exportación tiene `all_squash`, o los ficheros se crearon como `root` desde el cliente (`root_squash`) | Revisar `/etc/exports` y comprobar con `ls -ln` en el servidor el UID real de los ficheros |
+| Los ficheros aparecen como propiedad de **otro usuario** o con un número en lugar de un nombre | El UID del fichero no corresponde a ningún usuario del directorio, o el cliente no consulta LDAP (SSSD parado) | Comparar `ls -ln` en el servidor con `getent passwd` en el cliente |
 | `Permission denied` al guardar en el home | Los permisos del home en el servidor no corresponden al UID del usuario | En el servidor: `chown -R uid:gid` y `chmod 700` sobre el home |
 | El alumno entra pero su escritorio está vacío y sus ficheros no se ven en el servidor | El montaje falló y `pam_mkhomedir` creó un home local vacío | Verificar que `pam_mkhomedir` está desactivado (punto 4.3) y revisar el montaje |
 | El equipo tarda muchísimo en arrancar | Falta `_netdev` o `x-systemd.automount` en `/etc/fstab` | Revisar las opciones de montaje y ejecutar `systemctl daemon-reload` |

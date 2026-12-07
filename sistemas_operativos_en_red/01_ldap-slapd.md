@@ -391,11 +391,10 @@ El fichero debe contener al menos las siguientes líneas:
 
 ```
 127.0.0.1       localhost
-127.0.1.1       ldap.ies.local ldap
 192.168.100.10  ldap.ies.local ldap
 ```
 
-> **Nota:** En Ubuntu, la línea `127.0.1.1` es añadida automáticamente por el instalador y sirve para que el hostname resuelva incluso sin interfaz de red activa. Mantenerla y añadir también la línea con la IP estática del servidor (`192.168.100.10`), que es la que se acaba de configurar con Netplan.
+> **Nota:** En Ubuntu, el instalador añade una línea `127.0.1.1` con el nombre del equipo, para que el hostname resuelva incluso sin interfaz de red activa. En un servidor con IP estática **se sustituye** por la línea con su IP real (`192.168.100.10`), la que se acaba de configurar con Netplan. Si se mantuvieran las dos, `ldap.ies.local` resolvería a `127.0.1.1`, una dirección de *loopback*, y los servicios que dependen del nombre del equipo, como Kerberos en el [documento 04](./04_seguridad_del_escenario_y_kerberos.md), dejarían de funcionar. En cada línea, el nombre completo va antes que el nombre corto.
 
 Guardar el fichero con `Ctrl+O`, confirmar con `Enter` y salir con `Ctrl+X`.
 

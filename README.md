@@ -241,9 +241,9 @@ Linux es conocido por su **seguridad, estabilidad y flexibilidad**, característ
 | | Documento | De qué trata |
 |:-:|---|---|
 | 01 | [LDAP con OpenLDAP (slapd)](./sistemas_operativos_en_red/01_ldap-slapd.md) | Directorio LDAP: conceptos, árbol del directorio, instalación y gestión. |
-| 02 | [NFS](./sistemas_operativos_en_red/02_NFS.md) | Carpetas compartidas entre equipos Linux y el problema de los UID. |
+| 02 | [NFS](./sistemas_operativos_en_red/02_NFS.md) | Teoría de NFSv3 y NFSv4, exportaciones y montaje, el problema de los UID/GID y su solución con Kerberos. |
 | 03 | [Perfiles móviles con LDAP y NFS](./sistemas_operativos_en_red/03_perfiles_moviles.md) | La misma carpeta personal en cualquier equipo de la red. |
-| 04 | [Seguridad del escenario y Kerberos](./sistemas_operativos_en_red/04_seguridad_del_escenario_y_kerberos.md) | Debilidades del escenario y autenticación con Kerberos. |
+| 04 | [Seguridad del escenario: Kerberos y TLS](./sistemas_operativos_en_red/04_seguridad_del_escenario_y_kerberos.md) | Debilidades del escenario LDAP + NFS y su securización: Kerberos, NFS con `krb5p`, LDAP con TLS y cortafuegos. |
 | 05 | [Samba](./sistemas_operativos_en_red/05_samba.md) | Compartición de archivos entre Linux y Windows con un servidor Samba independiente. |
 
 ### Ampliación

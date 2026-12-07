@@ -1,77 +1,103 @@
-# Seguridad del escenario LDAP + NFS y solución con Kerberos
+# Seguridad del escenario LDAP + NFS: Kerberos y TLS
 
 ## Índice
 
 1. [Introducción: un escenario que funciona no es un escenario seguro](#1-introducción-un-escenario-que-funciona-no-es-un-escenario-seguro)
-2. [Debilidades de nuestra infraestructura](#2-debilidades-de-nuestra-infraestructura)
-   - [2.1. Suplantación de identidad por UID (la más grave)](#21-suplantación-de-identidad-por-uid-la-más-grave)
-     - [Demostración: suplantar a la alumna a.garcia](#demostración-suplantar-a-la-alumna-agarcia)
+2. [Debilidades del escenario](#2-debilidades-del-escenario)
+   - [2.1. Suplantación de identidad por UID](#21-suplantación-de-identidad-por-uid)
    - [2.2. Por qué root_squash no protege de esto](#22-por-qué-root_squash-no-protege-de-esto)
    - [2.3. Tráfico sin cifrar](#23-tráfico-sin-cifrar)
-   - [2.4. Confianza en la dirección IP del cliente](#24-confianza-en-la-dirección-ip-del-cliente)
-   - [2.5. LDAP sin TLS](#25-ldap-sin-tls)
-   - [2.6. Resumen de debilidades](#26-resumen-de-debilidades)
-3. [La raíz del problema: autenticar frente a confiar](#3-la-raíz-del-problema-autenticar-frente-a-confiar)
-4. [¿Qué es Kerberos?](#4-qué-es-kerberos)
-   - [4.1. La idea central](#41-la-idea-central)
-   - [4.2. Componentes](#42-componentes)
-   - [4.3. Cómo funciona: tickets y el KDC](#43-cómo-funciona-tickets-y-el-kdc)
-   - [4.4. El flujo completo paso a paso](#44-el-flujo-completo-paso-a-paso)
-5. [Kerberos aplicado a nuestro NFS](#5-kerberos-aplicado-a-nuestro-nfs)
-   - [5.1. Los niveles de seguridad de NFSv4](#51-los-niveles-de-seguridad-de-nfsv4)
-   - [5.2. Cómo se frena el ataque de suplantación](#52-cómo-se-frena-el-ataque-de-suplantación)
-   - [5.3. Piezas necesarias en el despliegue](#53-piezas-necesarias-en-el-despliegue)
-6. [La solución integrada: Samba como controlador de dominio de Active Directory](#6-la-solución-integrada-samba-como-controlador-de-dominio-de-active-directory)
-7. [Conclusión](#7-conclusión)
+   - [2.4. Confianza en la dirección IP](#24-confianza-en-la-dirección-ip)
+   - [2.5. Resumen y plan de securización](#25-resumen-y-plan-de-securización)
+3. [Diseño de la solución](#3-diseño-de-la-solución)
+   - [3.1. Autenticar frente a confiar](#31-autenticar-frente-a-confiar)
+   - [3.2. Reparto de funciones: LDAP, Kerberos y NFS](#32-reparto-de-funciones-ldap-kerberos-y-nfs)
+   - [3.3. Qué ocurre al iniciar sesión](#33-qué-ocurre-al-iniciar-sesión)
+   - [3.4. Las contraseñas pasan a Kerberos](#34-las-contraseñas-pasan-a-kerberos)
+4. [Preparación del escenario](#4-preparación-del-escenario)
+   - [4.1. Instantáneas](#41-instantáneas)
+   - [4.2. Nombres de equipo y /etc/hosts](#42-nombres-de-equipo-y-etchosts)
+   - [4.3. Sincronización horaria](#43-sincronización-horaria)
+5. [LDAP con TLS](#5-ldap-con-tls)
+   - [5.1. Autoridad certificadora y certificado del servidor](#51-autoridad-certificadora-y-certificado-del-servidor)
+   - [5.2. Configuración de TLS en slapd](#52-configuración-de-tls-en-slapd)
+   - [5.3. Exigir cifrado para las contraseñas](#53-exigir-cifrado-para-las-contraseñas)
+   - [5.4. Confianza en la autoridad certificadora desde el cliente](#54-confianza-en-la-autoridad-certificadora-desde-el-cliente)
+6. [KDC de Kerberos en el servidor](#6-kdc-de-kerberos-en-el-servidor)
+   - [6.1. Instalación y /etc/krb5.conf](#61-instalación-y-etckrb5conf)
+   - [6.2. Creación del reino](#62-creación-del-reino)
+   - [6.3. Principales y keytab del servidor](#63-principales-y-keytab-del-servidor)
+   - [6.4. Prueba del KDC](#64-prueba-del-kdc)
+7. [El servidor NFS con Kerberos](#7-el-servidor-nfs-con-kerberos)
+   - [7.1. El servidor tiene que conocer a los usuarios](#71-el-servidor-tiene-que-conocer-a-los-usuarios)
+   - [7.2. Exportación de los homes con sec=krb5p](#72-exportación-de-los-homes-con-seckrb5p)
+8. [El cliente con Kerberos](#8-el-cliente-con-kerberos)
+   - [8.1. Paquetes y /etc/krb5.conf](#81-paquetes-y-etckrb5conf)
+   - [8.2. Keytab del equipo](#82-keytab-del-equipo)
+   - [8.3. SSSD: identidades por LDAP con TLS y autenticación con Kerberos](#83-sssd-identidades-por-ldap-con-tls-y-autenticación-con-kerberos)
+   - [8.4. Montaje de los homes con sec=krb5p](#84-montaje-de-los-homes-con-seckrb5p)
+9. [Cortafuegos y reducción de la superficie de ataque](#9-cortafuegos-y-reducción-de-la-superficie-de-ataque)
+   - [9.1. NFS solo con la versión 4](#91-nfs-solo-con-la-versión-4)
+   - [9.2. Cortafuegos del servidor](#92-cortafuegos-del-servidor)
+10. [Verificación final](#10-verificación-final)
+    - [10.1. El ataque de suplantación ya no funciona](#101-el-ataque-de-suplantación-ya-no-funciona)
+    - [10.2. Inicio de sesión y tickets](#102-inicio-de-sesión-y-tickets)
+    - [10.3. El tráfico viaja cifrado](#103-el-tráfico-viaja-cifrado)
+    - [10.4. Lista de comprobación](#104-lista-de-comprobación)
+11. [Alta de nuevos usuarios](#11-alta-de-nuevos-usuarios)
+12. [Problemas frecuentes y diagnóstico](#12-problemas-frecuentes-y-diagnóstico)
+13. [Riesgos que permanecen](#13-riesgos-que-permanecen)
+14. [La solución integrada: Samba como controlador de dominio de Active Directory](#14-la-solución-integrada-samba-como-controlador-de-dominio-de-active-directory)
+15. [Conclusión](#15-conclusión)
+
+---
+
+> **Convención de etiquetas usada en estos apuntes:**
+>
+> **SERVIDOR** — El paso se realiza en la máquina Ubuntu Server 26.04 LTS con `slapd` y NFS (`ldap.ies.local`, `192.168.100.10`). A partir de este documento será también el KDC de Kerberos.
+>
+> **CLIENTE** — El paso se realiza en la máquina Debian 13 del aula (`cliente.ies.local`, `192.168.100.20`), integrada en LDAP con SSSD y con los homes montados por NFS.
 
 ---
 
 ## 1. Introducción: un escenario que funciona no es un escenario seguro
 
-A lo largo de esta unidad se ha construido una infraestructura completa: un servidor con **OpenLDAP** que centraliza las identidades, **NFS** que sirve los directorios personales y los **perfiles móviles** que permiten a cada alumno o profesor encontrar sus documentos en cualquier equipo. Todo funciona.
+A lo largo de los documentos anteriores se ha construido una infraestructura completa: un servidor con **OpenLDAP** que centraliza las identidades ([documento 01](./01_ldap-slapd.md)), **NFS** para compartir ficheros ([documento 02](./02_NFS.md)) y los **perfiles móviles**, que permiten a cada alumno o profesor encontrar sus documentos en cualquier equipo ([documento 03](./03_perfiles_moviles.md)). Todo funciona.
 
-Sin embargo, que un sistema funcione no significa que sea seguro. El escenario que hemos montado es perfectamente válido para un **laboratorio o un aula controlada**, donde el administrador gobierna todas las máquinas y los usuarios no tienen privilegios de administrador. Pero contiene debilidades que lo hacen inadecuado para un entorno real sin protecciones adicionales.
+Sin embargo, que un sistema funcione no significa que sea seguro. El escenario es válido para un **laboratorio**, donde el administrador gobierna todas las máquinas y los usuarios no tienen privilegios, pero contiene debilidades que lo hacen inadecuado para un entorno real.
 
-Este documento analiza esas debilidades, empezando por la más grave, que permite a un atacante suplantar a cualquier usuario y explica cómo se corrige la principal mediante **Kerberos**.
+Este documento tiene dos partes:
 
-> **Importante:** Entender estas debilidades no es un ejercicio teórico. Es lo que distingue montar un servicio de administrarlo con criterio. Un administrador de sistemas debe saber qué está confiando y en quién, porque de ello depende la protección de los datos que custodia.
+1. **Análisis**: se demuestran las debilidades del escenario, empezando por la más grave, que permite suplantar a cualquier usuario.
+2. **Securización**: se corrigen una a una implantando **Kerberos** para autenticar a usuarios y equipos, **NFS con `sec=krb5p`** para cifrar los datos, **LDAP con TLS** para proteger el directorio y un **cortafuegos** para reducir la superficie de ataque.
+
+> **Recuerda:** La teoría de Kerberos (reino, principal, KDC, TGT, tickets de servicio, keytab) y su funcionamiento paso a paso se explican en el [apartado 8 de los apuntes de NFS](./02_NFS.md#8-kerberos), donde además se hace una práctica completa en un escenario independiente. Este documento aplica esos conocimientos al escenario real del centro.
 
 ---
 
-## 2. Debilidades de nuestra infraestructura
+## 2. Debilidades del escenario
 
-### 2.1. Suplantación de identidad por UID (la más grave)
+### 2.1. Suplantación de identidad por UID
 
-Como se estudió en los apuntes de NFS ([documento 02](./02_NFS.md)), este protocolo **no autentica a las personas: confía en números**. Cuando un cliente pide un fichero, lo que viaja por la red es el **UID** del usuario, no su identidad. El servidor comprueba únicamente si ese número coincide con el del propietario del fichero y, si coincide, concede el acceso. No verifica quién es realmente esa persona ni si el equipo desde el que llega la petición es de fiar.
+Como se estudió en los apuntes de NFS ([apartado 7.1](./02_NFS.md#71-auth_sys-el-servidor-se-fía-del-cliente)), con el método de seguridad por defecto, `sec=sys`, el servidor **no autentica a las personas: se cree el UID que le declara el cliente**. Si el número coincide con el del propietario del fichero, concede el acceso, sin comprobar quién es realmente esa persona.
 
-Esto abre un ataque directo. La alumna `a.garcia` tiene el UID 10001 y sus documentos están en el servidor. Si un atacante consigue privilegios de **root en cualquier equipo cliente** o conecta su propio portátil a la red, puede crear un usuario local con ese mismo UID:
-
-```bash
-root@atacante:~# useradd -u 10001 falsificador
-root@atacante:~# su - falsificador
-```
-
-Ni siquiera necesita crear el usuario: como root puede convertirse directamente en cualquier UID. A partir de ese momento, cuando acceda al home montado por NFS, el servidor verá llegar peticiones con el UID 10001, las considerará legítimas y le dará **acceso completo a los documentos de `a.garcia`**, tanto para leerlos como para modificarlos o borrarlos.
+Esto abre un ataque directo. La alumna `a.garcia` tiene el UID 10001 y sus documentos están en el servidor. Cualquiera que sea **root en un equipo cliente**, o que conecte su propio portátil a la red, puede crear un usuario local con ese mismo UID:
 
 ```mermaid
 sequenceDiagram
-    participant R as root en cliente
+    participant R as root en el cliente
     participant C as Cliente (kernel NFS)
     participant S as Servidor NFS
-    R->>C: su - falsificador (UID 10001)
+    R->>C: su - intruso (UID 10001)
     C->>S: Petición de fichero como UID 10001
-    Note over S: "¿El UID 10001 es el propietario?<br>Sí, coincide."
+    Note over S: ¿El UID 10001 es el propietario?<br>Sí, coincide.
     S-->>C: Acceso concedido a los datos de a.garcia
     C-->>R: Documentos de a.garcia al descubierto
 ```
 
-El problema de fondo es que **root, en su propia máquina, es dueño absoluto**: decide qué usuarios existen, qué UID tienen y como quién actúa cada proceso. Y NFS confía en lo que ese root le diga.
+**Demostración: suplantar a la alumna a.garcia**
 
-> **Advertencia:** Esta es la debilidad más importante del escenario. En una infraestructura NFS clásica, la seguridad de los datos de cada usuario depende por completo de que se confíe en el root de **todos** los equipos cliente. Basta con que un solo equipo se vea comprometido, o con que alguien conecte una máquina propia con root, para que todos los documentos de todos los usuarios queden expuestos.
-
-#### Demostración: suplantar a la alumna a.garcia
-
-Veámoslo con un caso concreto. La alumna `a.garcia` (UID 10001, grupo principal `alumnos` con GID 10000) ha trabajado en su equipo y ha guardado un fichero en su directorio personal:
+La alumna `a.garcia` (UID 10001, grupo principal `alumnos` con GID 10000) ha guardado un trabajo en su home con permisos `600`, de modo que **solo ella** puede leerlo:
 
 ```bash
 a.garcia@cliente:~$ echo "Trabajo de SORE realizado en el cliente" > trabajo.txt
@@ -81,9 +107,9 @@ total 4
 a.garcia@cliente:~$ exit
 ```
 
-Obsérvese que el fichero tiene permisos `-rw-------` (600): **solo su propietaria puede leerlo**. Ni el grupo ni el resto de usuarios tienen ningún acceso. En apariencia, el trabajo de `a.garcia` está protegido.
+En el servidor, el fichero pertenece al UID 10001, que es lo único que NFS comprueba:
 
-Sin embargo, un atacante con root en un equipo cliente puede saltarse esa protección por completo. En el servidor, el fichero pertenece al UID 10001, que es lo único que NFS comprueba:
+**SERVIDOR**
 
 ```bash
 root@ldap:~# ls -ln /home/alumnos/a.garcia/
@@ -91,45 +117,36 @@ total 4
 -rw------- 1 10001 10000 40 ago 19 18:20 trabajo.txt
 ```
 
-El atacante crea en su máquina un usuario local con **ese mismo UID** y se convierte en él:
+El atacante, con root en el cliente, crea un usuario local con **ese mismo UID** y se convierte en él:
+
+**CLIENTE**
 
 ```bash
 root@cliente:~# useradd -u 10001 -M -s /bin/bash intruso
 useradd: el UID 10001 no es único
 root@cliente:~# useradd -o -u 10001 -M -s /bin/bash intruso
-root@cliente:~# passwd intruso
 ```
 
-> **Nota:** El primer intento falla con `el UID 10001 no es único`, y el motivo es revelador: al comprobar si el UID está libre, `useradd` consulta **todas las fuentes de NSS**, incluida LDAP, y encuentra que el 10001 ya pertenece a `a.garcia`. Es la misma agregación de fuentes (`files sss`) configurada en `/etc/nsswitch.conf`. La opción `-o` (*non-unique*) fuerza la creación permitiendo un UID duplicado. En el equipo propio de un atacante, que no está unido al dominio, el UID 10001 estaría libre y el comando funcionaría sin `-o`: que la máquina integrada avise y la ajena no, ilustra el problema de fondo.
+> **Nota:** El primer intento falla con `el UID 10001 no es único` porque, al comprobar si el UID está libre, `useradd` consulta **todas las fuentes de NSS**, incluida LDAP, y encuentra que el 10001 ya pertenece a `a.garcia`. La opción `-o` (*non-unique*) fuerza la creación. En el portátil propio de un atacante, que no está unido al directorio, el UID 10001 estaría libre y el comando funcionaría sin `-o`.
 
-A partir de aquí, para NFS ese usuario **es** `a.garcia`, porque comparte su UID. El atacante accede al home montado y lee sin ninguna dificultad el fichero que los permisos `600` deberían proteger:
+Para NFS, ese usuario **es** `a.garcia`. El atacante lee sin dificultad el fichero que los permisos `600` deberían proteger, y puede también modificarlo o borrarlo:
 
 ```bash
 root@cliente:~# su - intruso
 su: atención: no se puede cambiar el directorio a /home/intruso: No existe el fichero o el directorio
 intruso@cliente:/root$ cd /home/alumnos/a.garcia/
-intruso@cliente:/home/alumnos/a.garcia$ ls
-Descargas   Escritorio  Música      Público      Vídeos
-Documentos  Imágenes    Plantillas  trabajo.txt
 intruso@cliente:/home/alumnos/a.garcia$ cat trabajo.txt
 Trabajo de SORE realizado en el cliente
-```
-
-Y no solo puede leerlo: al ser considerado el propietario, también puede **modificarlo o borrarlo**:
-
-```bash
 intruso@cliente:/home/alumnos/a.garcia$ echo "Contenido manipulado por el intruso" > trabajo.txt
+intruso@cliente:/home/alumnos/a.garcia$ exit
+root@cliente:~# userdel intruso
 ```
 
-La alumna `a.garcia`, al volver a iniciar sesión en su equipo, encontraría su trabajo alterado sin haber hecho nada y sin dejar rastro de quién fue.
-
-> **Importante:** Los permisos `600` no han fallado: han hecho exactamente lo que se les pidió, conceder acceso solo al UID 10001. El problema es que el atacante **se ha convertido en el UID 10001**. Ningún esquema de permisos, ni siquiera las ACL, protege contra esto, porque todos ellos se basan en la identidad numérica, y esa identidad es justamente lo que el atacante falsifica.
+> **Importante:** Los permisos `600` no han fallado: han hecho exactamente lo que se les pidió, conceder acceso solo al UID 10001. El problema es que el atacante **se ha convertido en el UID 10001**. Ningún esquema de permisos, ni siquiera las ACL, protege contra esto, porque todos se basan en la identidad numérica, y esa identidad es justamente lo que el atacante falsifica.
 
 ### 2.2. Por qué root_squash no protege de esto
 
-Es un punto que genera mucha confusión y conviene tenerlo muy claro. En las exportaciones usamos la opción `root_squash`, y podría pensarse que resuelve el problema. **No lo hace.**
-
-`root_squash` protege únicamente contra que el root del cliente actúe **como root** (UID 0) sobre la exportación: cuando llega una petición con UID 0, el servidor la degrada al usuario anónimo `nobody`. Pero el ataque anterior **no usa el UID 0**: el atacante se convierte antes en un usuario normal (UID 10001) y accede con esa identidad. El squash solo vigila el 0, así que deja pasar cualquier otro número sin objeción.
+Las exportaciones del [documento 03](./03_perfiles_moviles.md) usan `root_squash`, y podría pensarse que resuelve el problema. **No lo hace.** `root_squash` solo degrada a `nobody` las peticiones que llegan con UID 0. El ataque anterior **no usa el UID 0**: el atacante se convierte antes en un usuario normal y accede con esa identidad.
 
 ```mermaid
 flowchart TB
@@ -140,164 +157,959 @@ flowchart TB
     style D stroke:#c62828,stroke-width:2px
 ```
 
-Dicho de otro modo: `root_squash` impide que el administrador de un cliente sea root en el servidor, pero **no impide que suplante a un usuario normal**, que es justo lo que hace este ataque.
+`root_squash` impide que el administrador de un cliente sea root en el servidor, pero **no impide que suplante a un usuario normal**.
 
 ### 2.3. Tráfico sin cifrar
 
-Tanto NFS (en la configuración que hemos usado) como LDAP viajan **en texto plano** por la red. Cualquiera que pueda capturar el tráfico de la red local, con un analizador como Wireshark, puede leer el contenido de los ficheros que se transfieren y la información del directorio que se consulta.
+En el escenario actual, **NFS y LDAP viajan en texto plano**. Cualquiera que pueda capturar el tráfico de la red puede leer el contenido de los ficheros y, lo que es peor, **las contraseñas de los usuarios**: con `auth_provider = ldap`, SSSD comprueba cada contraseña haciendo un *bind* simple contra el servidor, y la contraseña viaja tal cual.
 
-En una red de aula con un switch esto ya supone un riesgo; en una red con wifi o con equipos no confiables, es una exposición directa de los datos.
+Se puede comprobar con `tcpdump` en el servidor mientras un alumno inicia sesión en el cliente:
 
-### 2.4. Confianza en la dirección IP del cliente
+**SERVIDOR**
 
-Las exportaciones de NFS se restringen a una red (`192.168.100.0/24`). Es una barrera útil, pero débil por sí sola: una **dirección IP se puede falsificar** (*IP spoofing*), y basta con conectar un equipo a esa red y asignarle una dirección del rango para que el servidor lo acepte como cliente legítimo. El control por IP disuade, pero no autentica.
+```bash
+root@ldap:~# tcpdump -l -A -n -i enp0s3 'tcp port 389' | grep -a "abc123"
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on enp0s3, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+....`...C...;uid=a.garcia,ou=SMR1,ou=alumnos,ou=usuarios,dc=ies,dc=local..abc123.
+```
 
-### 2.5. LDAP sin TLS
+| Opción | Significado |
+|---|---|
+| `-l` | Salida sin búfer, para que `grep` reciba cada línea en el momento |
+| `-A` | Muestra el contenido de cada paquete como texto (los caracteres no imprimibles aparecen como puntos) |
+| `-n` | No resuelve nombres, muestra las IP |
+| `-i enp0s3` | Interfaz en la que se escucha |
+| `'tcp port 389'` | Solo el tráfico de LDAP |
 
-En el escenario, el cliente consulta el directorio con `ldap://` (puerto 389), sin cifrado. La propia configuración de SSSD incluye la opción `ldap_auth_disable_tls_never_use_in_production`, cuyo nombre es una advertencia explícita: **no debe usarse en producción**. Sin TLS, las credenciales que el cliente envía al servidor para validar a un usuario pueden interceptarse.
+En la captura aparecen, en claro, el DN de la alumna y su contraseña (`abc123.`). Del mismo modo, filtrando por el puerto 2049 se puede leer el contenido de cualquier fichero que se guarde o se abra a través de NFS.
 
-### 2.6. Resumen de debilidades
+> **Advertencia:** En una red de aula con un *switch* capturar el tráfico de otros equipos requiere alguna técnica adicional, pero en una red wifi o con un equipo comprometido en el camino, es inmediato. La seguridad no puede depender de que nadie esté escuchando.
 
-| Debilidad | Consecuencia | Solución |
-|---|---|---|
-| Suplantación de identidad por UID | Un root en un cliente accede a los datos de cualquier usuario | **Kerberos** (NFSv4 con `sec=krb5`) |
-| `root_squash` no frena la suplantación | Falsa sensación de seguridad | Kerberos (no basta con opciones de exportación) |
-| Tráfico NFS y LDAP sin cifrar | Escucha del contenido en la red | Kerberos con `krb5p` y LDAP sobre TLS (LDAPS) |
-| Confianza en la IP del cliente | IP falsificable, cliente no autenticado | Kerberos autentica la máquina y el usuario |
-| LDAP sin TLS | Credenciales interceptables | Configurar StartTLS o LDAPS |
+### 2.4. Confianza en la dirección IP
 
-Como se observa, **la mayoría de las debilidades convergen en una misma solución: Kerberos**, que sustituye la confianza ciega por autenticación criptográfica. El resto se cubre añadiendo cifrado TLS al directorio.
+Las exportaciones de NFS se restringen a la red `192.168.100.0/24` y el cliente localiza el directorio por su IP. Ambas cosas son barreras débiles:
+
+- Basta con conectar un equipo a la red y asignarle una IP del rango para que el servidor NFS lo acepte como cliente legítimo.
+- El cliente tampoco **comprueba la identidad del servidor**: si alguien suplantara la IP del servidor LDAP, el cliente aceptaría sus respuestas y podría recibir usuarios o UID falsos. Por eso SSSD está configurado con `ldap_tls_reqcert = never`.
+
+### 2.5. Resumen y plan de securización
+
+| Debilidad | Consecuencia | Medida | Apartado |
+|---|---|---|---|
+| Suplantación de identidad por UID | Un root de un cliente accede a los datos de cualquier usuario | NFS con Kerberos: el usuario tiene que demostrar quién es con un ticket | [7](#7-el-servidor-nfs-con-kerberos) y [8](#8-el-cliente-con-kerberos) |
+| Contraseñas por la red en el *bind* LDAP | Captura de contraseñas | Autenticación con Kerberos: la contraseña nunca viaja | [6](#6-kdc-de-kerberos-en-el-servidor) y [8.3](#83-sssd-identidades-por-ldap-con-tls-y-autenticación-con-kerberos) |
+| Tráfico NFS sin cifrar | Lectura y manipulación de ficheros en la red | `sec=krb5p`: integridad y cifrado | [7.2](#72-exportación-de-los-homes-con-seckrb5p) |
+| Consultas LDAP sin cifrar ni verificar | Lectura del directorio, servidor LDAP falso | LDAP con TLS y verificación del certificado | [5](#5-ldap-con-tls) |
+| Equipos no autenticados | Cualquier equipo de la red se hace pasar por cliente | Cada equipo tiene su propia clave Kerberos (keytab) | [8.2](#82-keytab-del-equipo) |
+| Servicios innecesarios expuestos | Mayor superficie de ataque | NFS solo v4 y cortafuegos | [9](#9-cortafuegos-y-reducción-de-la-superficie-de-ataque) |
 
 ---
 
-## 3. La raíz del problema: autenticar frente a confiar
+## 3. Diseño de la solución
 
-Todas las debilidades anteriores comparten una causa común. Nuestro sistema se basa en **confiar**:
+### 3.1. Autenticar frente a confiar
 
-- El servidor NFS **confía** en que el UID que le llega es de quien dice ser.
-- El servidor NFS **confía** en que la IP del cliente es legítima.
-- El cliente **confía** en el directorio LDAP sin comprobar su identidad.
+Todas las debilidades anteriores comparten una causa: el sistema se basa en **confiar**. El servidor NFS confía en el UID que le llega, en la IP del cliente; el cliente confía en que quien responde en la IP del servidor LDAP es el servidor LDAP.
 
-La seguridad real no se construye sobre la confianza, sino sobre la **autenticación**: en lugar de creer lo que dice la otra parte, se le exige que **demuestre criptográficamente** quién es. Eso es exactamente lo que aporta Kerberos.
+La seguridad real no se construye sobre la confianza, sino sobre la **autenticación**: en lugar de creer lo que dice la otra parte, se le exige que **demuestre criptográficamente** quién es.
 
 ```mermaid
 flowchart LR
     subgraph AHORA["Modelo actual (confianza)"]
         A1["Cliente dice:<br>soy el UID 10001"] --> A2["Servidor responde:<br>te creo"]
     end
-    subgraph KRB["Modelo con Kerberos (autenticación)"]
+    subgraph KRB["Modelo con Kerberos y TLS (autenticación)"]
         K1["Cliente dice:<br>soy a.garcia y<br>aquí está mi ticket"] --> K2["Servidor comprueba<br>el ticket y responde:<br>demostrado"]
     end
 ```
 
----
+### 3.2. Reparto de funciones: LDAP, Kerberos y NFS
 
-## 4. ¿Qué es Kerberos?
+En el escenario securizado cada servicio tiene una única responsabilidad:
 
-**Kerberos** es un protocolo de autenticación en red, desarrollado en el MIT en los años 80, que permite a usuarios y servicios demostrar su identidad de forma segura sobre una red no fiable, **sin que las contraseñas viajen por ella en ningún momento**. Es la base de la autenticación del Directorio Activo de Windows y de las versiones seguras de NFS.
-
-> **Recuerda:** Kerberos se suele definir como un «protocolo de autenticación en red basado en tickets emitidos por un servidor de confianza (KDC)». Este documento desarrolla en detalle esa definición.
-
-Su nombre procede de **Cerbero**, el perro de tres cabezas de la mitología griega que guardaba la entrada del inframundo. Las tres cabezas representan las tres partes que intervienen en toda autenticación: el **cliente**, el **servicio** al que se quiere acceder y el **servidor de confianza** que media entre ambos.
-
-### 4.1. La idea central
-
-La idea que hace funcionar a Kerberos es la de un **tercero de confianza**. En lugar de que cada servicio compruebe directamente las contraseñas de los usuarios, existe un único servidor central en el que todos confían, tanto usuarios como servicios y que se encarga de emitir **tickets**.
-
-Un ticket es una credencial temporal y cifrada que demuestra que su portador es quien dice ser. Funciona como una entrada de cine: una vez que el taquillero (el servidor de confianza) ha comprobado tu identidad y te ha dado la entrada, ya no tienes que volver a identificarte; basta con enseñar la entrada en la puerta de la sala. Y esa entrada caduca: no sirve para siempre.
-
-### 4.2. Componentes
-
-| Componente | Descripción |
-|---|---|
-| **Principal** | Cualquier entidad que Kerberos puede autenticar: un usuario (`a.garcia`) o un servicio (`nfs/ldap.ies.local`). Es el equivalente a un «usuario» en el mundo Kerberos. |
-| **KDC** (*Key Distribution Center*) | El servidor de confianza, corazón del sistema. Se compone de dos servicios: el AS y el TGS. |
-| **AS** (*Authentication Server*) | Parte del KDC que autentica inicialmente al usuario y le entrega el primer ticket (el TGT). |
-| **TGS** (*Ticket Granting Server*) | Parte del KDC que, a cambio del TGT, entrega tickets para servicios concretos. |
-| **TGT** (*Ticket Granting Ticket*) | El «ticket para pedir tickets». Se obtiene al iniciar sesión y sirve para solicitar acceso a los servicios sin volver a introducir la contraseña. |
-| **Ticket de servicio** | Ticket que autoriza el acceso a un servicio concreto (por ejemplo, el NFS del servidor). |
-| **Realm** (reino) | El dominio administrativo de Kerberos, que se escribe en mayúsculas. En nuestro centro sería `IES.LOCAL`: el dominio `ies.local` escrito en mayúsculas. |
-| **Keytab** | Fichero que almacena la clave de un servicio (por ejemplo, la del servidor NFS), para que pueda autenticarse ante el KDC sin intervención humana. |
-
-### 4.3. Cómo funciona: tickets y el KDC
-
-Kerberos separa dos cosas que en nuestro sistema actual van juntas: **demostrar quién eres** (una sola vez, al iniciar sesión) y **acceder a los servicios** (muchas veces a lo largo de la sesión).
-
-Para no tener que enviar la contraseña una y otra vez, se usa un sistema de dos pasos:
-
-1. Al iniciar sesión, el usuario se autentica **una vez** ante el KDC y recibe un **TGT**, un ticket maestro que demuestra que ya se ha identificado.
-2. Cada vez que quiere usar un servicio, presenta el TGT al KDC y recibe un **ticket de servicio** específico para ese servicio, sin volver a teclear la contraseña.
+| Servicio | Responde a la pregunta | Qué guarda o sirve |
+|---|---|---|
+| **LDAP** (con TLS) | ¿**Quién** es `a.garcia`? | Su UID, GID, grupos, nombre, shell y home. Ya no se usa para comprobar contraseñas. |
+| **Kerberos** (KDC) | ¿**Es de verdad** `a.garcia`? | Las claves de usuarios, servicios y equipos. Emite los tickets. |
+| **NFS** (`sec=krb5p`) | ¿Dónde están **sus ficheros**? | Los homes, accesibles solo con un ticket válido y con el tráfico cifrado. |
 
 ```mermaid
-flowchart TB
-    subgraph KDC["KDC - Servidor de confianza"]
-        AS["AS<br>Authentication Server"]
-        TGS["TGS<br>Ticket Granting Server"]
-        DB["Base de datos<br>de principals y claves"]
-        AS --- DB
-        TGS --- DB
+flowchart LR
+    subgraph SRV["ldap.ies.local — 192.168.100.10"]
+        LDAP["slapd<br>identidades<br>StartTLS 389 / LDAPS 636"]
+        KDC["KDC IES.LOCAL<br>krb5kdc 88 / kadmind 749"]
+        NFS["nfsd 2049<br>/home/alumnos, /home/profesores<br>sec=krb5p"]
+        SSSDS["SSSD (solo identidades)"]
+        KTS[("keytab<br>nfs/ldap.ies.local")]
+        NFS --- KTS
+        NFS --- SSSDS
+        SSSDS -- "TLS" --> LDAP
     end
-    U["Alumna a.garcia"] -->|"1. Me identifico"| AS
-    AS -->|"2. Toma tu TGT"| U
-    U -->|"3. Tengo TGT,<br>quiero usar NFS"| TGS
-    TGS -->|"4. Toma el ticket<br>para NFS"| U
-    U -->|"5. Aquí está mi<br>ticket de NFS"| SRV["Servicio NFS<br>del servidor"]
-    SRV -->|"6. Ticket válido:<br>acceso concedido"| U
+    subgraph CLI["cliente.ies.local — 192.168.100.20"]
+        SSSDC["SSSD<br>id: LDAP / auth: Kerberos"]
+        GSSD["rpc.gssd"]
+        AUTOFS["autofs<br>homes con sec=krb5p"]
+        KTC[("keytab<br>host/cliente.ies.local")]
+        GSSD --- KTC
+    end
+    SSSDC -- "1. Identidad (TLS)" --> LDAP
+    SSSDC -- "2. Contraseña → TGT" --> KDC
+    GSSD -- "3. Ticket nfs/" --> KDC
+    AUTOFS -- "4. Datos cifrados" --> NFS
 ```
 
-Lo esencial, y lo que hace seguro a Kerberos, es que **la contraseña del usuario nunca viaja por la red**. Se emplea solo localmente, en el equipo del usuario, para descifrar la respuesta del AS. Un atacante que capture todo el tráfico no obtiene la contraseña ni puede reutilizar los tickets, porque están cifrados y caducan.
+### 3.3. Qué ocurre al iniciar sesión
 
-### 4.4. El flujo completo paso a paso
-
-El proceso detallado, cuando `a.garcia` inicia sesión y accede a su directorio por NFS, es el siguiente:
+Cuando `a.garcia` inicia sesión en el cliente securizado:
 
 ```mermaid
 sequenceDiagram
-    participant U as a.garcia (cliente)
-    participant AS as AS (KDC)
-    participant TGS as TGS (KDC)
-    participant NFS as Servidor NFS
-    Note over U,AS: Fase 1 - Autenticación inicial (una vez, al iniciar sesión)
-    U->>AS: 1. Soy a.garcia, quiero un TGT
-    AS->>U: 2. TGT cifrado con una clave derivada de tu contraseña
-    Note over U: 3. Descifra el TGT con su contraseña.<br>Si lo consigue, queda autenticado.
-    Note over U,TGS: Fase 2 - Obtención del ticket de servicio (al acceder a NFS)
-    U->>TGS: 4. Aquí está mi TGT, quiero acceder al servicio NFS
-    TGS->>U: 5. Ticket de servicio para NFS
-    Note over U,NFS: Fase 3 - Acceso al servicio
-    U->>NFS: 6. Aquí está mi ticket de servicio
-    NFS->>U: 7. Ticket válido: acceso concedido a los datos de a.garcia
+    autonumber
+    actor A as a.garcia
+    participant P as PAM + SSSD (cliente)
+    participant L as LDAP (TLS)
+    participant K as KDC
+    participant G as rpc.gssd (cliente)
+    participant N as Servidor NFS
+    A->>P: Usuario y contraseña
+    P->>L: ¿Quién es a.garcia? (consulta cifrada)
+    L-->>P: UID 10001, GID 10000, home /home/alumnos/a.garcia
+    P->>K: AS-REQ para a.garcia@IES.LOCAL
+    K-->>P: TGT (solo descifrable con la contraseña correcta)
+    Note over P: Contraseña correcta.<br>El TGT se guarda en /tmp/krb5cc_10001_*
+    A->>N: Acceso al home (autofs lo monta)
+    G->>K: TGS-REQ: ticket para nfs/ldap.ies.local
+    K-->>G: Ticket de servicio
+    G->>N: Petición NFS con el ticket de a.garcia
+    N-->>A: Ficheros del home, cifrados con krb5p
 ```
 
-- **Fase 1 (autenticación):** el cliente pide un TGT al AS. El AS responde con el TGT cifrado con una clave derivada de la contraseña del usuario. Solo la verdadera `a.garcia`, que conoce la contraseña, puede descifrarlo. Aquí es donde se demuestra la identidad, y ocurre **una sola vez** por sesión.
-- **Fase 2 (autorización):** para acceder al NFS, el cliente presenta el TGT al TGS y recibe un ticket de servicio específico para el NFS.
-- **Fase 3 (acceso):** el cliente presenta ese ticket al servidor NFS, que lo valida y concede el acceso.
+1. SSSD obtiene los **datos** de la alumna de LDAP, a través de una conexión cifrada con TLS y verificando el certificado del servidor.
+2. SSSD comprueba la **contraseña** pidiendo un TGT al KDC. La contraseña no viaja por la red: si el cliente consigue descifrar la respuesta del KDC, la contraseña era correcta. El TGT queda guardado en la caché de la alumna.
+3. Al acceder a su home, `rpc.gssd` usa ese TGT para obtener automáticamente un **ticket de servicio** para el NFS, y todas las peticiones viajan autenticadas y cifradas.
 
-En ningún momento el servidor NFS ha visto la contraseña de `a.garcia`, ni ha tenido que confiar en el UID que le llegaba: ha comprobado un ticket criptográfico que solo la verdadera `a.garcia` pudo obtener.
+### 3.4. Las contraseñas pasan a Kerberos
+
+Con este diseño, el KDC (MIT Kerberos) tiene **su propia base de datos de claves**, independiente de LDAP. Las consecuencias son:
+
+- La contraseña de cada usuario se guarda en **Kerberos**. El atributo `userPassword` de LDAP deja de usarse para iniciar sesión.
+- Cada usuario del directorio necesita, además de su entrada en LDAP y de su home, un **principal** en Kerberos con el mismo nombre (apartado [11](#11-alta-de-nuevos-usuarios)).
+- Los cambios de contraseña (`passwd` en el cliente) se hacen en Kerberos.
+
+> **Nota:** Existen dos alternativas que evitan tener las cuentas en dos sitios: que el KDC guarde sus datos **dentro del propio LDAP** (paquete `krb5-kdc-ldap`), o usar un servicio que integre directorio y Kerberos de fábrica, como un controlador de dominio de Active Directory ([apartado 14](#14-la-solución-integrada-samba-como-controlador-de-dominio-de-active-directory)). La primera es bastante más compleja de configurar; la segunda es la que se usa en la mayoría de organizaciones reales.
 
 ---
 
-## 5. Kerberos aplicado a nuestro NFS
+## 4. Preparación del escenario
 
-### 5.1. Los niveles de seguridad de NFSv4
+### 4.1. Instantáneas
 
-Kerberos se integra en NFS a partir de la **versión 4** del protocolo, mediante la opción de exportación y de montaje `sec=`, que puede tomar tres valores:
+> **Snapshot:** Antes de empezar, crear una instantánea de ambas máquinas virtuales (por ejemplo, `perfiles-ok` y `cliente-perfiles-ok`). La securización modifica la configuración de LDAP, SSSD, PAM y NFS: un error puede dejar a los usuarios sin poder iniciar sesión y conviene poder volver atrás.
 
-| Nivel | Qué garantiza |
+### 4.2. Nombres de equipo y /etc/hosts
+
+Kerberos identifica a los equipos y servicios **por su nombre completo** (FQDN): el servicio NFS es `nfs/ldap.ies.local` y el cliente, `host/cliente.ies.local`. Ambos equipos deben resolver esos nombres a sus **IP reales**, en ambos sentidos.
+
+**SERVIDOR**
+
+El servidor ya se llama `ldap.ies.local` ([documento 01](./01_ldap-slapd.md)). Se comprueba que `/etc/hosts` **no** contiene la línea `127.0.1.1` del instalador y se añade el cliente:
+
+```bash
+root@ldap:~# nano /etc/hosts
+root@ldap:~# cat /etc/hosts
+127.0.0.1       localhost
+192.168.100.10  ldap.ies.local     ldap
+192.168.100.20  cliente.ies.local  cliente
+root@ldap:~# hostname -f
+ldap.ies.local
+```
+
+> **Importante:** Si existe una línea `127.0.1.1 ldap.ies.local ldap`, hay que **eliminarla**. Con ella, el nombre del servidor resuelve a una dirección de *loopback* y Kerberos falla con errores difíciles de diagnosticar, como `Server not found in Kerberos database`.
+
+**CLIENTE**
+
+Hasta ahora el cliente se llamaba simplemente `cliente`. Se le da su nombre completo y se añaden ambos equipos a `/etc/hosts`, eliminando también la línea `127.0.1.1` que crea el instalador de Debian:
+
+```bash
+root@cliente:~# hostnamectl set-hostname cliente.ies.local
+root@cliente:~# nano /etc/hosts
+root@cliente:~# cat /etc/hosts
+127.0.0.1       localhost
+192.168.100.20  cliente.ies.local  cliente
+192.168.100.10  ldap.ies.local     ldap
+
+# The following lines are desirable for IPv6 capable hosts
+::1     localhost ip6-localhost ip6-loopback
+ff02::1 ip6-allnodes
+ff02::2 ip6-allrouters
+root@cliente:~# hostname -f
+cliente.ies.local
+root@cliente:~# getent hosts ldap.ies.local
+192.168.100.10  ldap.ies.local ldap
+```
+
+> **Nota:** El prompt seguirá mostrando `root@cliente`, porque Bash muestra el nombre del equipo solo hasta el primer punto.
+
+### 4.3. Sincronización horaria
+
+Kerberos rechaza cualquier autenticación si los relojes del cliente y del KDC difieren **más de 5 minutos**. Se comprueba en ambos equipos:
+
+```bash
+root@ldap:~# timedatectl | grep synchronized
+System clock synchronized: yes
+root@cliente:~# timedatectl | grep synchronized
+System clock synchronized: yes
+```
+
+> **Advertencia:** Al restaurar una instantánea de una máquina virtual, su reloj vuelve a la hora en que se tomó y puede tardar un rato en corregirse. Si tras restaurar aparece el error `Clock skew too great`, basta con forzar la sincronización con `systemctl restart systemd-timesyncd` y esperar unos segundos.
+
+---
+
+## 5. LDAP con TLS
+
+**TLS** (*Transport Layer Security*) es el protocolo que cifra las conexiones y permite al cliente **comprobar la identidad del servidor** mediante un **certificado**. LDAP admite dos formas de usarlo:
+
+| Forma | Puerto | Funcionamiento |
+|---|---|---|
+| **StartTLS** | 389 | La conexión empieza en claro y el cliente pide pasar a TLS con la operación `StartTLS` antes de enviar nada sensible. Es la forma recomendada. |
+| **LDAPS** | 636 | La conexión es TLS desde el primer momento, como HTTPS. Es la forma clásica y la que esperan algunas aplicaciones. |
+
+Para que el cliente pueda verificar el certificado del servidor, este tiene que estar firmado por una **autoridad certificadora** (CA) en la que el cliente confíe. En la práctica se crea una CA propia del centro.
+
+### 5.1. Autoridad certificadora y certificado del servidor
+
+**SERVIDOR**
+
+1. Se crea la CA en un directorio protegido de root. Su clave privada es lo más valioso de todo el proceso: quien la tenga puede emitir certificados en los que confiarán todos los equipos:
+
+```bash
+root@ldap:~# mkdir -p /root/ca && chmod 700 /root/ca && cd /root/ca
+root@ldap:~/ca# openssl req -x509 -newkey rsa:4096 -nodes -days 3650 \
+    -keyout ca-ies.key -out ca-ies.crt -subj "/CN=CA ies.local"
+```
+
+| Opción | Significado |
 |---|---|
-| `sec=krb5` | **Autenticación**: se verifica criptográficamente la identidad del usuario. Es lo que frena la suplantación de UID. |
-| `sec=krb5i` | Autenticación **más integridad**: además, se comprueba que los datos no han sido modificados durante el tránsito. |
-| `sec=krb5p` | Autenticación, integridad **y privacidad**: además, todo el tráfico viaja **cifrado**. Es el nivel más alto y el que resuelve también el problema del tráfico en texto plano. |
+| `req -x509` | Genera directamente un certificado autofirmado (el de la propia CA) |
+| `-newkey rsa:4096` | Crea una clave RSA nueva de 4096 bits |
+| `-nodes` | No cifra la clave privada con contraseña (en producción, sí debería cifrarse) |
+| `-days 3650` | Validez de 10 años |
+| `-subj "/CN=CA ies.local"` | Nombre de la CA |
 
-Frente a la opción `sec=sys` que usa NFS por defecto y que es la que confía ciegamente en el UID cualquiera de estos tres niveles cambia el modelo de raíz.
+2. Se crea la clave y la solicitud de certificado del servidor LDAP, y se firma con la CA. El certificado debe llevar el nombre `ldap.ies.local`, porque es el que usarán los clientes para conectarse:
 
-### 5.2. Cómo se frena el ataque de suplantación
+```bash
+root@ldap:~/ca# openssl req -newkey rsa:2048 -nodes \
+    -keyout ldap.ies.local.key -out ldap.ies.local.csr -subj "/CN=ldap.ies.local"
+root@ldap:~/ca# openssl x509 -req -in ldap.ies.local.csr -CA ca-ies.crt -CAkey ca-ies.key \
+    -CAcreateserial -days 825 -out ldap.ies.local.crt \
+    -extfile <(printf "subjectAltName=DNS:ldap.ies.local\nextendedKeyUsage=serverAuth")
+Certificate request self-signature ok
+subject=CN=ldap.ies.local
+```
 
-Con Kerberos activado, el ataque de la sección 2.1 deja de funcionar. El atacante puede seguir creando un usuario local con el UID 10001 en su máquina, pero eso ya **no le sirve de nada**: para que el servidor NFS le conceda el acceso, necesita presentar un **ticket de servicio válido**, y ese ticket solo puede obtenerlo quien previamente haya conseguido un TGT, para lo cual hace falta **la contraseña de `a.garcia`**.
+| Elemento | Significado |
+|---|---|
+| `.key` | Clave privada del servidor. Nunca sale del servidor |
+| `.csr` | Solicitud de certificado (*Certificate Signing Request*): la clave pública más el nombre |
+| `.crt` | Certificado firmado por la CA |
+| `subjectAltName=DNS:ldap.ies.local` | Nombre para el que es válido el certificado. Los clientes modernos comprueban este campo |
+| `extendedKeyUsage=serverAuth` | El certificado solo sirve para identificar a un servidor |
+
+3. Se instala el certificado de la CA en el almacén del sistema, para que todas las herramientas del servidor confíen en ella:
+
+```bash
+root@ldap:~/ca# cp ca-ies.crt /usr/local/share/ca-certificates/
+root@ldap:~/ca# update-ca-certificates
+Updating certificates in /etc/ssl/certs...
+1 added, 0 removed; done.
+Running hooks in /etc/ca-certificates/update.d...
+done.
+```
+
+`update-ca-certificates` añade la CA al fichero común `/etc/ssl/certs/ca-certificates.crt` y crea el enlace `/etc/ssl/certs/ca-ies.pem`.
+
+4. Se copian el certificado y la clave del servidor a `/etc/ldap/` y se permite que `slapd`, que se ejecuta como el usuario `openldap`, lea la clave:
+
+```bash
+root@ldap:~/ca# cp ldap.ies.local.crt ldap.ies.local.key /etc/ldap/
+root@ldap:~/ca# chgrp openldap /etc/ldap/ldap.ies.local.key
+root@ldap:~/ca# chmod 640 /etc/ldap/ldap.ies.local.key
+root@ldap:~/ca# ls -l /etc/ldap/ldap.ies.local.*
+-rw-r--r-- 1 root root     1350 dic  7 10:20 /etc/ldap/ldap.ies.local.crt
+-rw-r----- 1 root openldap 1704 dic  7 10:20 /etc/ldap/ldap.ies.local.key
+```
+
+### 5.2. Configuración de TLS en slapd
+
+**SERVIDOR**
+
+1. La configuración de `slapd` está en el propio directorio, en la rama `cn=config`. Se crea un LDIF que indica dónde están la CA, el certificado y la clave:
+
+```bash
+root@ldap:~# nano tls.ldif
+```
+
+```ldif
+dn: cn=config
+replace: olcTLSCACertificateFile
+olcTLSCACertificateFile: /etc/ssl/certs/ca-ies.pem
+-
+replace: olcTLSCertificateFile
+olcTLSCertificateFile: /etc/ldap/ldap.ies.local.crt
+-
+replace: olcTLSCertificateKeyFile
+olcTLSCertificateKeyFile: /etc/ldap/ldap.ies.local.key
+```
+
+2. Se aplica con la autenticación `EXTERNAL` de root por el socket local, la misma que se usó para administrar `cn=config` en el [documento 01](./01_ldap-slapd.md):
+
+```bash
+root@ldap:~# ldapmodify -Y EXTERNAL -H ldapi:/// -f tls.ldif
+SASL/EXTERNAL authentication started
+SASL username: gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth
+SASL SSF: 0
+modifying entry "cn=config"
+```
+
+3. Para ofrecer también LDAPS (puerto 636), se añade `ldaps:///` a los servicios de `slapd` en `/etc/default/slapd` y se reinicia:
+
+```bash
+root@ldap:~# nano /etc/default/slapd
+```
+
+```text
+SLAPD_SERVICES="ldap:/// ldapi:/// ldaps:///"
+```
+
+```bash
+root@ldap:~# systemctl restart slapd
+root@ldap:~# ss -tlnp | grep slapd
+LISTEN 0      2048         0.0.0.0:389        0.0.0.0:*    users:(("slapd",pid=2311,fd=8))
+LISTEN 0      2048         0.0.0.0:636        0.0.0.0:*    users:(("slapd",pid=2311,fd=10))
+LISTEN 0      2048            [::]:389           [::]:*    users:(("slapd",pid=2311,fd=9))
+LISTEN 0      2048            [::]:636           [::]:*    users:(("slapd",pid=2311,fd=11))
+```
+
+4. Se prueban las dos formas de conexión cifrada. La opción `-ZZ` exige StartTLS y falla si no se consigue:
+
+```bash
+root@ldap:~# ldapwhoami -x -ZZ -H ldap://ldap.ies.local
+anonymous
+root@ldap:~# ldapwhoami -x -H ldaps://ldap.ies.local
+anonymous
+```
+
+> **Importante:** Con TLS hay que conectarse **siempre por el nombre** que figura en el certificado (`ldap.ies.local`), no por la IP ni por `localhost`. Si se usa otro nombre, la verificación del certificado falla, y es correcto que falle: es precisamente lo que impide que otro equipo se haga pasar por el servidor.
+
+### 5.3. Exigir cifrado para las contraseñas
+
+Tener TLS disponible no basta: hay que impedir que una contraseña pueda enviarse **sin** cifrar. La opción `olcSecurity: simple_bind=128` obliga a que toda autenticación simple (con DN y contraseña) se haga sobre una conexión cifrada con una fuerza de al menos 128 bits.
+
+**SERVIDOR**
+
+```bash
+root@ldap:~# nano seguridad.ldif
+```
+
+```ldif
+dn: cn=config
+replace: olcSecurity
+olcSecurity: simple_bind=128
+```
+
+```bash
+root@ldap:~# ldapmodify -Y EXTERNAL -H ldapi:/// -f seguridad.ldif
+SASL/EXTERNAL authentication started
+SASL username: gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth
+SASL SSF: 0
+modifying entry "cn=config"
+```
+
+Se comprueba que una autenticación sin cifrar se rechaza y que con StartTLS funciona:
+
+```bash
+root@ldap:~# ldapwhoami -x -D "cn=admin,dc=ies,dc=local" -W -H ldap://localhost
+Enter LDAP Password:
+ldap_bind: Confidentiality required (13)
+	additional info: confidentiality required
+root@ldap:~# ldapwhoami -x -ZZ -D "cn=admin,dc=ies,dc=local" -W -H ldap://ldap.ies.local
+Enter LDAP Password:
+dn:cn=admin,dc=ies,dc=local
+```
+
+> **Importante:** A partir de ahora, las órdenes del [documento 01](./01_ldap-slapd.md) que se autentican como administrador (`ldapadd`, `ldapmodify`, `ldapdelete`, `ldappasswd` con `-x -D ... -H ldap://localhost`) deben usar **`-ZZ -H ldap://ldap.ies.local`**. Las que usan `-Y EXTERNAL -H ldapi:///` no cambian, porque el socket local no sale del equipo.
+
+> **Nota:** Si se usa LAM, hay que modificar su perfil de servidor (*Configuración de LAM > Editar perfiles del servidor*): en *Dirección del servidor* se escribe `ldap://ldap.ies.local` y en *Activar TLS* se elige `sí`. LAM confiará en el certificado porque la CA ya está en el almacén del sistema. Conviene, además, servir LAM por HTTPS, ya que por HTTP la contraseña del administrador viaja en claro entre el navegador y el servidor.
+
+### 5.4. Confianza en la autoridad certificadora desde el cliente
+
+**CLIENTE**
+
+1. El cliente necesita el certificado de la CA (no su clave, que nunca sale del servidor). Se copia desde el servidor con `scp`:
+
+```bash
+root@cliente:~# scp usuario@ldap.ies.local:/usr/local/share/ca-certificates/ca-ies.crt /usr/local/share/ca-certificates/
+usuario@ldap.ies.local's password:
+ca-ies.crt                                    100% 1801     1.2MB/s   00:00
+root@cliente:~# update-ca-certificates
+Updating certificates in /etc/ssl/certs...
+1 added, 0 removed; done.
+Running hooks in /etc/ca-certificates/update.d...
+done.
+```
+
+> **Nota:** `scp` necesita el servidor SSH en `ldap.ies.local`. Si no está instalado, el certificado puede copiarse a mano: es un fichero de texto que empieza por `-----BEGIN CERTIFICATE-----`; basta con mostrarlo con `cat` en el servidor y pegarlo en el mismo fichero del cliente con `nano`.
+
+2. Se comprueba la conexión cifrada desde el cliente:
+
+```bash
+root@cliente:~# ldapsearch -x -ZZ -LLL -H ldap://ldap.ies.local -b "dc=ies,dc=local" -s base dn
+dn: dc=ies,dc=local
+
+```
+
+La configuración de SSSD para que use TLS se hace en el [apartado 8.3](#83-sssd-identidades-por-ldap-con-tls-y-autenticación-con-kerberos), junto con Kerberos.
+
+---
+
+## 6. KDC de Kerberos en el servidor
+
+El procedimiento es el mismo que en la práctica de los apuntes de NFS ([apartado 9.11](./02_NFS.md#911-fase-2-instalación-del-kdc-en-el-servidor)), con el reino del centro: **`IES.LOCAL`**.
+
+### 6.1. Instalación y /etc/krb5.conf
+
+**SERVIDOR**
+
+1. Se instalan el KDC, el servidor de administración y las herramientas de usuario:
+
+```bash
+root@ldap:~# apt install -y krb5-kdc krb5-admin-server krb5-user
+```
+
+| Pregunta del asistente | Respuesta |
+|---|---|
+| *Default Kerberos version 5 realm* | `IES.LOCAL` |
+| *Kerberos servers for your realm* | `ldap.ies.local` |
+| *Administrative server for your Kerberos realm* | `ldap.ies.local` |
+
+> **Nota:** Es normal que al terminar la instalación aparezca un aviso de que `krb5-kdc` no ha podido arrancar: todavía no existe la base de datos del reino.
+
+2. Se sustituye `/etc/krb5.conf` por una versión mínima:
+
+```bash
+root@ldap:~# cp -pv /etc/krb5.conf /etc/krb5.conf.orig
+root@ldap:~# nano /etc/krb5.conf
+```
+
+```ini
+[libdefaults]
+    default_realm = IES.LOCAL
+    dns_lookup_realm = false
+    dns_lookup_kdc = false
+
+[realms]
+    IES.LOCAL = {
+        kdc = ldap.ies.local
+        admin_server = ldap.ies.local
+    }
+
+[domain_realm]
+    .ies.local = IES.LOCAL
+    ies.local = IES.LOCAL
+```
+
+### 6.2. Creación del reino
+
+**SERVIDOR**
+
+Se crea la base de datos del reino. La **contraseña maestra** que se pide cifra toda la base de datos y no es la de ningún usuario:
+
+```bash
+root@ldap:~# krb5_newrealm
+...
+Initializing database '/var/lib/krb5kdc/principal' for realm 'IES.LOCAL',
+master key name 'K/M@IES.LOCAL'
+You will be prompted for the database Master Password.
+It is important that you NOT FORGET this password.
+Enter KDC database master key:
+Re-enter KDC database master key to verify:
+root@ldap:~# systemctl is-active krb5-kdc krb5-admin-server
+active
+active
+```
+
+### 6.3. Principales y keytab del servidor
+
+**SERVIDOR**
+
+1. Se crean el administrador remoto del reino, el servicio NFS del servidor y la identidad del equipo cliente:
+
+```bash
+root@ldap:~# kadmin.local
+Authenticating as principal root/admin@IES.LOCAL with password.
+kadmin.local:  addprinc admin/admin
+No policy specified for admin/admin@IES.LOCAL; defaulting to no policy
+Enter password for principal "admin/admin@IES.LOCAL":
+Re-enter password for principal "admin/admin@IES.LOCAL":
+Principal "admin/admin@IES.LOCAL" created.
+kadmin.local:  addprinc -randkey nfs/ldap.ies.local
+No policy specified for nfs/ldap.ies.local@IES.LOCAL; defaulting to no policy
+Principal "nfs/ldap.ies.local@IES.LOCAL" created.
+kadmin.local:  addprinc -randkey host/cliente.ies.local
+No policy specified for host/cliente.ies.local@IES.LOCAL; defaulting to no policy
+Principal "host/cliente.ies.local@IES.LOCAL" created.
+kadmin.local:  ktadd nfs/ldap.ies.local
+Entry for principal nfs/ldap.ies.local with kvno 2, encryption type aes256-cts-hmac-sha1-96 added to keytab FILE:/etc/krb5.keytab.
+Entry for principal nfs/ldap.ies.local with kvno 2, encryption type aes128-cts-hmac-sha1-96 added to keytab FILE:/etc/krb5.keytab.
+kadmin.local:  quit
+```
+
+| Principal | Para qué sirve |
+|---|---|
+| `admin/admin` | Administrar el reino desde otros equipos con `kadmin` |
+| `nfs/ldap.ies.local` | Identidad del servicio NFS. Su clave se guarda en el keytab del servidor con `ktadd` |
+| `host/cliente.ies.local` | Identidad del equipo cliente. Su clave se descargará desde el cliente (apartado [8.2](#82-keytab-del-equipo)) |
+
+2. Se crean los principales de **todos los usuarios del directorio**, con el mismo nombre que su `uid` de LDAP. Para no escribirlos uno a uno se usa un bucle con `kadmin.local -q`, que ejecuta una sola orden:
+
+```bash
+root@ldap:~# for u in a.garcia c.lopez l.moreno m.fernandez j.martin p.rodriguez l.sanchez; do
+  kadmin.local -q "addprinc -pw abc123. $u"
+done
+Authenticating as principal root/admin@IES.LOCAL with password.
+No policy specified for a.garcia@IES.LOCAL; defaulting to no policy
+Principal "a.garcia@IES.LOCAL" created.
+...
+Principal "l.sanchez@IES.LOCAL" created.
+```
+
+> **Nota:** En la práctica se da a todos la misma contraseña que tenían en LDAP (`abc123.`) para no complicar las pruebas. En un entorno real cada usuario tendría la suya y se definirían **políticas de contraseñas** en Kerberos (longitud mínima, caducidad, historial) con la orden `addpol` de `kadmin`. Además, `-pw` deja la contraseña en el historial de la shell, así que solo es aceptable en un laboratorio.
+
+> **Importante:** El nombre del principal **debe coincidir** con el `uid` del usuario en LDAP. Cuando `a.garcia@IES.LOCAL` accede al servidor NFS, este quita el reino y busca al usuario local `a.garcia` para saber su UID y sus grupos.
+
+3. Se autoriza a `admin/admin` a administrar el reino de forma remota y se reinicia el servicio de administración:
+
+```bash
+root@ldap:~# echo '*/admin@IES.LOCAL    *' > /etc/krb5kdc/kadm5.acl
+root@ldap:~# systemctl restart krb5-admin-server
+```
+
+4. Se comprueba el keytab del servidor:
+
+```bash
+root@ldap:~# klist -k
+Keytab name: FILE:/etc/krb5.keytab
+KVNO Principal
+---- --------------------------------------------------------------------------
+   2 nfs/ldap.ies.local@IES.LOCAL
+   2 nfs/ldap.ies.local@IES.LOCAL
+root@ldap:~# ls -l /etc/krb5.keytab
+-rw------- 1 root root 180 dic  7 10:40 /etc/krb5.keytab
+```
+
+### 6.4. Prueba del KDC
+
+**SERVIDOR**
+
+```bash
+root@ldap:~# kinit a.garcia
+Password for a.garcia@IES.LOCAL:
+root@ldap:~# klist
+Ticket cache: FILE:/tmp/krb5cc_0
+Default principal: a.garcia@IES.LOCAL
+
+Valid starting       Expires              Service principal
+07/12/26 10:45:02  07/12/26 20:45:02  krbtgt/IES.LOCAL@IES.LOCAL
+	renew until 08/12/26 10:44:58
+root@ldap:~# kdestroy
+```
+
+El KDC funciona: `a.garcia` obtiene su TGT. `kdestroy` borra el ticket de la caché de root.
+
+---
+
+## 7. El servidor NFS con Kerberos
+
+### 7.1. El servidor tiene que conocer a los usuarios
+
+En el [documento 03](./03_perfiles_moviles.md) el servidor no consultaba su propio LDAP: le bastaba con almacenar ficheros con UID numéricos, porque era el cliente quien declaraba los números. **Con Kerberos esto cambia.** Ahora el cliente no declara ningún UID: presenta el ticket de `a.garcia@IES.LOCAL`, y es el **servidor** quien tiene que saber que `a.garcia` es el UID 10001 y que pertenece a los grupos `alumnos` y `smr1`. Si no lo sabe, la trata como usuario anónimo y le deniega el acceso a su propio home.
+
+Por tanto, el servidor debe ser cliente de su propio LDAP, pero **sin permitir que los usuarios del directorio inicien sesión en él**.
+
+**SERVIDOR**
+
+1. Se instala SSSD:
+
+```bash
+root@ldap:~# apt install -y sssd sssd-ldap libnss-sss libpam-sss
+```
+
+2. Se crea `/etc/sssd/sssd.conf`:
+
+```bash
+root@ldap:~# nano /etc/sssd/sssd.conf
+```
+
+```ini
+[sssd]
+domains = ies.local
+services = nss, pam
+
+[domain/ies.local]
+id_provider = ldap
+auth_provider = none
+access_provider = deny
+ldap_uri = ldap://ldap.ies.local
+ldap_search_base = dc=ies,dc=local
+ldap_schema = rfc2307
+ldap_user_search_base = ou=usuarios,dc=ies,dc=local
+ldap_group_search_base = ou=grupos,dc=ies,dc=local
+ldap_id_use_start_tls = true
+ldap_tls_reqcert = demand
+ldap_tls_cacert = /etc/ssl/certs/ca-certificates.crt
+```
+
+| Opción | Motivo |
+|---|---|
+| `id_provider = ldap` | El servidor obtiene de LDAP los UID, GID y grupos de los usuarios. Es lo que necesita NFS |
+| `auth_provider = none` | SSSD no comprueba contraseñas en el servidor |
+| `access_provider = deny` | **Ningún** usuario del directorio puede iniciar sesión en el servidor. Las cuentas locales (`usuario`, `root`) no se ven afectadas |
+| `ldap_id_use_start_tls = true` | Las consultas al directorio van cifradas con StartTLS |
+| `ldap_tls_reqcert = demand` | Exige un certificado válido, firmado por una CA de confianza y con el nombre correcto. Si no lo es, no se conecta |
+| `ldap_tls_cacert` | Almacén de CA de confianza, que ya incluye la CA del centro |
+
+3. Se protegen los permisos del fichero, que SSSD exige, y se arranca el servicio:
+
+```bash
+root@ldap:~# chmod 600 /etc/sssd/sssd.conf
+root@ldap:~# systemctl restart sssd
+root@ldap:~# systemctl enable sssd
+```
+
+4. Se comprueba que el servidor ya conoce a los usuarios y que ahora ve los homes con nombres:
+
+```bash
+root@ldap:~# grep sss /etc/nsswitch.conf
+passwd:         files systemd sss
+group:          files systemd sss
+shadow:         files systemd sss
+...
+root@ldap:~# id a.garcia
+uid=10001(a.garcia) gid=10000(alumnos) grupos=10000(alumnos),30001(smr1)
+root@ldap:~# ls -l /home/alumnos/
+total 20
+drwx------ 2 a.garcia    alumnos 4096 ago 19 18:02 a.garcia
+drwx------ 2 c.lopez     alumnos 4096 ago 19 18:04 c.lopez
+drwx------ 2 j.martin    alumnos 4096 ago 19 18:04 j.martin
+drwx------ 2 l.moreno    alumnos 4096 ago 19 18:04 l.moreno
+drwx------ 2 m.fernandez alumnos 4096 ago 19 18:04 m.fernandez
+```
+
+> **Nota:** Si `grep sss /etc/nsswitch.conf` no devuelve nada, hay que añadir `sss` al final de las líneas `passwd`, `group` y `shadow` del fichero, como se hizo en el cliente (apartado 10.5 del [documento 01](./01_ldap-slapd.md)).
+
+### 7.2. Exportación de los homes con sec=krb5p
+
+**SERVIDOR**
+
+1. Se fija el dominio de traducción de identidades en `/etc/idmapd.conf` (sección `[General]`):
+
+```ini
+[General]
+Domain = ies.local
+```
+
+2. Se añade `sec=krb5p` a las exportaciones del [documento 03](./03_perfiles_moviles.md) en `/etc/exports`:
+
+```text
+# Perfiles móviles - homes de los alumnos
+/home/alumnos       192.168.100.0/24(rw,sync,no_subtree_check,root_squash,sec=krb5p)
+
+# Perfiles móviles - homes de los profesores
+/home/profesores    192.168.100.0/24(rw,sync,no_subtree_check,root_squash,sec=krb5p)
+```
+
+3. Se reinicia el servidor NFS, que activa automáticamente sus servicios Kerberos al existir `/etc/krb5.keytab`, y se comprueba:
+
+```bash
+root@ldap:~# systemctl restart nfs-server
+root@ldap:~# exportfs -v
+/home/alumnos   192.168.100.0/24(sync,wdelay,hide,no_subtree_check,sec=krb5p,rw,secure,root_squash,no_all_squash)
+/home/profesores
+                192.168.100.0/24(sync,wdelay,hide,no_subtree_check,sec=krb5p,rw,secure,root_squash,no_all_squash)
+root@ldap:~# systemctl is-active rpc-svcgssd
+active
+```
+
+> **Nota:** En las versiones más recientes de NFS, `rpc.svcgssd` se sustituye por **`gssproxy`**. Si el servicio `rpc-svcgssd` no existe, se instala `gssproxy` (`apt install -y gssproxy`), que viene preconfigurado para el servidor NFS, y se reinicia el servidor.
+
+> **Recuerda:** Los niveles `krb5`, `krb5i` y `krb5p` se explican en el [apartado 8.5 de los apuntes de NFS](./02_NFS.md#85-kerberos-aplicado-a-nfs). Se elige `krb5p` porque, además de autenticar, cifra el contenido de los ficheros en la red.
+
+---
+
+## 8. El cliente con Kerberos
+
+### 8.1. Paquetes y /etc/krb5.conf
+
+**CLIENTE**
+
+1. Se instalan las herramientas de Kerberos y el proveedor de Kerberos para SSSD. El asistente hace las mismas preguntas que en el servidor y se responden igual:
+
+```bash
+root@cliente:~# apt install -y krb5-user sssd-krb5
+```
+
+2. Se deja `/etc/krb5.conf` **exactamente igual** que en el servidor ([apartado 6.1](#61-instalación-y-etckrb5conf)):
+
+```bash
+root@cliente:~# cp -pv /etc/krb5.conf /etc/krb5.conf.orig
+root@cliente:~# nano /etc/krb5.conf
+```
+
+3. Se fija el mismo dominio en `/etc/idmapd.conf`:
+
+```ini
+[General]
+Domain = ies.local
+```
+
+### 8.2. Keytab del equipo
+
+**CLIENTE**
+
+1. Se descarga la clave del equipo a su keytab con `kadmin`, autenticándose como `admin/admin`. La clave se genera en el KDC y se guarda directamente en `/etc/krb5.keytab` del cliente, sin necesidad de copiar ficheros:
+
+```bash
+root@cliente:~# kadmin -p admin/admin -q "ktadd host/cliente.ies.local"
+Authenticating as principal admin/admin with password.
+Password for admin/admin@IES.LOCAL:
+Entry for principal host/cliente.ies.local with kvno 2, encryption type aes256-cts-hmac-sha1-96 added to keytab FILE:/etc/krb5.keytab.
+Entry for principal host/cliente.ies.local with kvno 2, encryption type aes128-cts-hmac-sha1-96 added to keytab FILE:/etc/krb5.keytab.
+root@cliente:~# klist -k
+Keytab name: FILE:/etc/krb5.keytab
+KVNO Principal
+---- --------------------------------------------------------------------------
+   2 host/cliente.ies.local@IES.LOCAL
+   2 host/cliente.ies.local@IES.LOCAL
+```
+
+2. Se reinicia la parte cliente de NFS para que arranque `rpc.gssd`:
+
+```bash
+root@cliente:~# systemctl restart nfs-client.target
+root@cliente:~# systemctl is-active rpc-gssd
+active
+```
+
+El keytab del equipo cumple dos funciones:
+
+- **Montar los homes** como root (autofs o `/etc/fstab`), sin que haya ningún usuario con ticket.
+- **Validar los tickets** de los usuarios al iniciar sesión (opción `krb5_validate` de SSSD, siguiente apartado): así el cliente comprueba que el KDC que le responde es el auténtico.
+
+### 8.3. SSSD: identidades por LDAP con TLS y autenticación con Kerberos
+
+**CLIENTE**
+
+Se modifica `/etc/sssd/sssd.conf` del [documento 01](./01_ldap-slapd.md). Las identidades siguen saliendo de LDAP, ahora con TLS, y las contraseñas se comprueban con Kerberos:
+
+```bash
+root@cliente:~# cp -pv /etc/sssd/sssd.conf /etc/sssd/sssd.conf.orig
+root@cliente:~# nano /etc/sssd/sssd.conf
+```
+
+```ini
+[sssd]
+domains = ies.local
+services = nss, pam
+
+[domain/ies.local]
+id_provider = ldap
+auth_provider = krb5
+chpass_provider = krb5
+ldap_uri = ldap://ldap.ies.local
+ldap_search_base = dc=ies,dc=local
+ldap_schema = rfc2307
+ldap_user_search_base = ou=usuarios,dc=ies,dc=local
+ldap_user_name = uid
+ldap_group_search_base = ou=grupos,dc=ies,dc=local
+ldap_id_use_start_tls = true
+ldap_tls_reqcert = demand
+ldap_tls_cacert = /etc/ssl/certs/ca-certificates.crt
+krb5_server = ldap.ies.local
+krb5_realm = IES.LOCAL
+krb5_validate = true
+cache_credentials = true
+entry_cache_timeout = 300
+enumerate = true
+```
+
+Cambios respecto a la configuración del documento 01:
+
+| Opción | Antes | Ahora | Motivo |
+|---|---|---|---|
+| `auth_provider` | `ldap` | `krb5` | La contraseña se comprueba obteniendo un TGT del KDC. No viaja por la red y el usuario queda con su ticket para NFS |
+| `chpass_provider` | `ldap` | `krb5` | `passwd` cambia la contraseña en Kerberos |
+| `ldap_uri` | `ldap://192.168.100.10` | `ldap://ldap.ies.local` | TLS exige conectarse por el nombre del certificado |
+| `ldap_id_use_start_tls` | `false` | `true` | Las consultas al directorio van cifradas |
+| `ldap_tls_reqcert` | `never` | `demand` | Se verifica el certificado: un servidor LDAP falso sería rechazado |
+| `ldap_tls_cacert` | — | Almacén del sistema | Incluye la CA del centro |
+| `krb5_server`, `krb5_realm` | — | `ldap.ies.local`, `IES.LOCAL` | Dónde está el KDC y cuál es el reino |
+| `krb5_validate` | — | `true` | Valida cada TGT con el keytab del equipo, para detectar un KDC falso |
+| `ldap_chpass_uri`, `ldap_chpass_update_last_change`, `ldap_auth_disable_tls_never_use_in_production` | Presentes | **Eliminadas** | Ya no se envían contraseñas a LDAP |
+
+Se vacía la caché, se reinicia SSSD y se comprueba que sigue resolviendo usuarios, ahora por TLS:
+
+```bash
+root@cliente:~# sss_cache -E
+root@cliente:~# systemctl restart sssd
+root@cliente:~# id a.garcia
+uid=10001(a.garcia) gid=10000(alumnos) grupos=10000(alumnos),30001(smr1)
+```
+
+> **Nota:** No hay que tocar la configuración de PAM: el módulo `pam_sss` sigue siendo el mismo, solo cambia lo que SSSD hace por detrás con la contraseña. Por eso el inicio de sesión de los usuarios no cambia en absoluto para ellos.
+
+### 8.4. Montaje de los homes con sec=krb5p
+
+**CLIENTE**
+
+Los montajes del [documento 03](./03_perfiles_moviles.md) deben cambiar en dos cosas: se añade `sec=krb5p` y el servidor se indica **por su nombre**, porque `rpc.gssd` construye a partir de él el nombre del servicio (`nfs/ldap.ies.local`).
+
+**Con autofs** (configuración final del documento 03), se modifican los mapas `/etc/auto.alumnos` y `/etc/auto.profesores`:
+
+```text
+# /etc/auto.alumnos
+*   -fstype=nfs4,rw,sec=krb5p   ldap.ies.local:/home/alumnos/&
+```
+
+```text
+# /etc/auto.profesores
+*   -fstype=nfs4,rw,sec=krb5p   ldap.ies.local:/home/profesores/&
+```
+
+```bash
+root@cliente:~# systemctl restart autofs
+```
+
+**Con `/etc/fstab`** (si no se llegó a configurar autofs), las líneas quedan así:
+
+```text
+ldap.ies.local:/home/alumnos     /home/alumnos     nfs4  sec=krb5p,_netdev,x-systemd.automount,x-systemd.mount-timeout=10  0  0
+ldap.ies.local:/home/profesores  /home/profesores  nfs4  sec=krb5p,_netdev,x-systemd.automount,x-systemd.mount-timeout=10  0  0
+```
+
+```bash
+root@cliente:~# umount /home/alumnos /home/profesores
+root@cliente:~# systemctl daemon-reload
+root@cliente:~# mount -a
+```
+
+> **Importante:** Si en el cliente se deja la IP (`192.168.100.10:/home/...`) en lugar del nombre, el montaje falla con `access denied by server`: el cliente pediría un ticket para un servicio con un nombre que no existe en el KDC.
+
+---
+
+## 9. Cortafuegos y reducción de la superficie de ataque
+
+### 9.1. NFS solo con la versión 4
+
+Todos los montajes del escenario usan NFSv4. Mantener NFSv3 activo solo añade servicios expuestos (`rpc.mountd`, `rpc.statd`, `lockd`, con puertos dinámicos) que no se necesitan.
+
+**SERVIDOR**
+
+Se desactiva NFSv3 en `/etc/nfs.conf`, en la sección `[nfsd]`:
+
+```ini
+[nfsd]
+vers3=n
+```
+
+```bash
+root@ldap:~# systemctl restart nfs-server
+root@ldap:~# cat /proc/fs/nfsd/versions
+-3 +4 +4.1 +4.2
+```
+
+La salida indica las versiones desactivadas (`-`) y activas (`+`).
+
+> **Nota:** Sin NFSv3, la orden `showmount -e` que se usaba en el [documento 03](./03_perfiles_moviles.md) deja de funcionar, porque consulta a `rpc.mountd` por la red. Es lo esperado. Para comprobar las exportaciones se usa `exportfs -v` en el servidor y `nfsstat -m` en el cliente.
+
+### 9.2. Cortafuegos del servidor
+
+El servidor solo debe aceptar conexiones en los puertos de los servicios que ofrece, y solo desde la red del aula:
+
+| Puerto | Protocolo | Servicio |
+|---|---|---|
+| 22 | TCP | SSH (administración) |
+| 88 | TCP y UDP | KDC de Kerberos |
+| 464 | TCP y UDP | Cambio de contraseñas de Kerberos (`kpasswd`) |
+| 749 | TCP | Administración remota de Kerberos (`kadmin`) |
+| 389 | TCP | LDAP con StartTLS |
+| 636 | TCP | LDAPS |
+| 2049 | TCP | NFSv4 |
+| 80 | TCP | LAM, si está instalado |
+
+**SERVIDOR**
+
+```bash
+root@ldap:~# ufw allow 22/tcp
+root@ldap:~# ufw allow from 192.168.100.0/24 to any port 88
+root@ldap:~# ufw allow from 192.168.100.0/24 to any port 464
+root@ldap:~# ufw allow from 192.168.100.0/24 to any port 749 proto tcp
+root@ldap:~# ufw allow from 192.168.100.0/24 to any port 389 proto tcp
+root@ldap:~# ufw allow from 192.168.100.0/24 to any port 636 proto tcp
+root@ldap:~# ufw allow from 192.168.100.0/24 to any port 2049 proto tcp
+root@ldap:~# ufw allow from 192.168.100.0/24 to any port 80 proto tcp
+root@ldap:~# ufw enable
+Command may disrupt existing ssh connections. Proceed with operation (y|n)? y
+Firewall is active and enabled on system startup
+root@ldap:~# ufw status numbered
+```
+
+> **Advertencia:** La regla del puerto 22 se añade **antes** de `ufw enable`. Si se activa el cortafuegos sin ella mientras se administra el servidor por SSH, la conexión se corta y solo se podrá recuperar desde la consola de la máquina virtual.
+
+> **Nota:** El puerto 749 solo se necesita mientras se den de alta equipos desde otras máquinas con `kadmin`. Una vez configurados todos los clientes, puede cerrarse (`ufw delete allow from 192.168.100.0/24 to any port 749 proto tcp`) y administrar Kerberos solo desde el propio servidor con `kadmin.local`.
+
+---
+
+## 10. Verificación final
+
+### 10.1. El ataque de suplantación ya no funciona
+
+**CLIENTE**
+
+Se reinicia antes el cliente, para partir de un equipo en el que nadie ha iniciado sesión ni tiene tickets:
+
+```bash
+root@cliente:~# reboot
+```
+
+1. Se repite el ataque del [apartado 2.1](#21-suplantación-de-identidad-por-uid):
+
+```bash
+root@cliente:~# useradd -o -u 10001 -M -s /bin/bash intruso
+root@cliente:~# su - intruso
+su: atención: no se puede cambiar el directorio a /home/intruso: No existe el fichero o el directorio
+intruso@cliente:/root$ cat /home/alumnos/a.garcia/trabajo.txt
+cat: /home/alumnos/a.garcia/trabajo.txt: Permiso denegado
+intruso@cliente:/root$ exit
+root@cliente:~# userdel intruso
+```
+
+El UID 10001 no tiene **ningún ticket** de Kerberos y, para obtener el de `a.garcia`, haría falta conocer su contraseña.
+
+2. Ni siquiera root puede entrar convirtiéndose en la alumna, porque `su` ejecutado por root no pide contraseña y, por tanto, no obtiene ningún ticket:
+
+```bash
+root@cliente:~# su - a.garcia
+su: atención: no se puede cambiar el directorio a /home/alumnos/a.garcia: Permiso denegado
+a.garcia@cliente:/root$ exit
+```
+
+> **Importante:** Esta prueba se hace **antes** de que la alumna inicie sesión. Si `a.garcia` tuviera una sesión abierta en este mismo equipo, root podría usar su ticket, como se explica en los [riesgos que permanecen](#13-riesgos-que-permanecen). Kerberos protege frente a quien no tiene la contraseña, no frente al administrador del equipo en el que la víctima está trabajando.
 
 ```mermaid
 flowchart TB
-    A["root crea usuario<br>local con UID 10001"] --> B["Intenta acceder<br>al home por NFS"]
+    A["root crea un usuario<br>con UID 10001"] --> B["Intenta acceder<br>al home por NFS"]
     B --> C{"¿Presenta un ticket<br>Kerberos válido<br>de a.garcia?"}
     C -->|"No lo tiene:<br>no conoce la contraseña"| D["Acceso denegado"]
     C -->|"Sí (imposible<br>sin la contraseña)"| E["Acceso concedido"]
@@ -305,51 +1117,164 @@ flowchart TB
     style E stroke:#9e9e9e,stroke-width:1px,stroke-dasharray: 4 4
 ```
 
-El UID pasa de ser una **credencial** (algo en lo que el servidor confía para dar acceso) a ser un simple **identificador** (una etiqueta para saber de quién es cada fichero). La decisión de conceder o denegar el acceso ya no depende del número, sino del ticket criptográfico. Esa es la diferencia esencial.
+El UID pasa de ser una **credencial** (algo en lo que el servidor confía para dar acceso) a ser un simple **identificador** (una etiqueta para saber de quién es cada fichero).
 
-### 5.3. Piezas necesarias en el despliegue
+### 10.2. Inicio de sesión y tickets
 
-Añadir Kerberos a nuestro escenario implicaría incorporar estos elementos:
+**CLIENTE**
 
-- Un **KDC** en la red, que en un entorno pequeño suele instalarse en el propio servidor. En el mundo Linux, la implementación habitual es **MIT Kerberos** (paquetes `krb5-kdc` y `krb5-admin-server`).
-- Un **realm** que englobe la organización, en nuestro caso `IES.LOCAL`.
-- Un **principal por cada usuario** del directorio y un **principal de servicio** para el NFS (`nfs/ldap.ies.local`), cuya clave se guarda en un fichero **keytab** en el servidor.
-- La **sincronización horaria** entre todas las máquinas, que en Kerberos es **crítica**: los tickets llevan marca de tiempo y caducan, de modo que si los relojes del cliente y del servidor difieren más de unos minutos, la autenticación falla. Por eso, al restaurar una instantánea de una máquina virtual, hay que comprobar que su reloj vuelve a estar en hora.
-- La exportación y el montaje del NFS con la opción `sec=krb5` (o `krb5i` / `krb5p`) en lugar de la confianza por defecto.
+1. Se inicia sesión como `a.garcia` **desde un usuario normal**, para que se le pida la contraseña:
 
-```mermaid
-flowchart TB
-    subgraph RED["Red del centro"]
-        subgraph SRV["Servidor 192.168.100.10"]
-            LDAP["OpenLDAP<br>identidades"]
-            KDC["KDC Kerberos<br>autenticación"]
-            NFS["NFS con sec=krb5<br>datos"]
-        end
-        CLI["Cliente<br>obtiene TGT y tickets"]
-    end
-    CLI -->|"identidad"| LDAP
-    CLI -->|"tickets"| KDC
-    CLI -->|"acceso con ticket"| NFS
-    NTP["Hora sincronizada<br>(imprescindible)"] -.-> SRV
-    NTP -.-> CLI
+```bash
+usuario@cliente:~$ su - a.garcia
+Contraseña:
+a.garcia@cliente:~$ pwd
+/home/alumnos/a.garcia
+a.garcia@cliente:~$ cat trabajo.txt
+Contenido manipulado por el intruso
+a.garcia@cliente:~$ echo "Trabajo de SORE realizado en el cliente" > trabajo.txt
 ```
 
-> **Nota:** La configuración completa de un KDC excede el alcance de esta unidad y suele abordarse en módulos de administración avanzada o de seguridad. Lo importante aquí es comprender **qué problema resuelve** y **por qué es la solución correcta**, para poder tomar la decisión adecuada al diseñar una infraestructura real.
+2. Se consultan sus tickets:
+
+```bash
+a.garcia@cliente:~$ klist
+Ticket cache: FILE:/tmp/krb5cc_10001_rB4tQx
+Default principal: a.garcia@IES.LOCAL
+
+Valid starting       Expires              Service principal
+07/12/26 11:30:04  07/12/26 21:30:04  krbtgt/IES.LOCAL@IES.LOCAL
+07/12/26 11:30:05  07/12/26 21:30:04  nfs/ldap.ies.local@
+	Ticket server: nfs/ldap.ies.local@IES.LOCAL
+a.garcia@cliente:~$ kdestroy
+a.garcia@cliente:~$ exit
+```
+
+La alumna no ha tenido que hacer nada especial: al iniciar sesión, SSSD obtuvo su **TGT** con la contraseña y, al acceder a su home, `rpc.gssd` pidió el **ticket de servicio** para el NFS.
+
+> **Nota:** El nombre de la caché lleva un sufijo aleatorio (`_rB4tQx`) que añade SSSD. Puede aparecer también un ticket para `host/cliente.ies.local`, que SSSD utiliza para validar el TGT (`krb5_validate`).
+
+3. Se comprueba el montaje:
+
+```bash
+root@cliente:~# nfsstat -m
+/home/alumnos/a.garcia from ldap.ies.local:/home/alumnos/a.garcia
+ Flags:	rw,relatime,vers=4.2,rsize=1048576,wsize=1048576,namlen=255,hard,proto=tcp,timeo=600,retrans=2,sec=krb5p,clientaddr=192.168.100.20,local_lock=none,addr=192.168.100.10
+```
+
+### 10.3. El tráfico viaja cifrado
+
+Se repiten las capturas del [apartado 2.3](#23-tráfico-sin-cifrar) mientras `a.garcia` inicia sesión y guarda un fichero:
+
+**SERVIDOR**
+
+```bash
+root@ldap:~# tcpdump -l -A -n -i enp0s3 'tcp port 389 or tcp port 2049' | grep -a -e "abc123" -e "SORE"
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on enp0s3, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+```
+
+`grep` no encuentra nada: la contraseña ya no viaja (se usa Kerberos), las consultas LDAP van dentro de TLS y el contenido de los ficheros va cifrado con `krb5p`. Si se quita el `grep`, se ven pasar los paquetes, pero su contenido es ilegible.
+
+### 10.4. Lista de comprobación
+
+| Comprobación | Dónde | Orden | Resultado esperado |
+|---|---|---|---|
+| LDAP con TLS | Cliente | `ldapsearch -x -ZZ -LLL -H ldap://ldap.ies.local -b dc=ies,dc=local -s base dn` | `dn: dc=ies,dc=local` |
+| Contraseñas sin cifrar rechazadas | Servidor | `ldapwhoami -x -D cn=admin,dc=ies,dc=local -W -H ldap://localhost` | `Confidentiality required (13)` |
+| KDC operativo | Cliente | `kinit a.garcia` y `klist` | TGT `krbtgt/IES.LOCAL` |
+| Keytabs | Ambos | `klist -k` | `nfs/ldap.ies.local` en el servidor, `host/cliente.ies.local` en el cliente |
+| Servidor conoce a los usuarios | Servidor | `id a.garcia` | UID 10001 |
+| Usuarios del directorio no entran en el servidor | Servidor | `su - a.garcia` desde `usuario` | Acceso denegado |
+| Exportación con Kerberos | Servidor | `exportfs -v` | `sec=krb5p` |
+| Montaje con Kerberos | Cliente | `nfsstat -m` | `sec=krb5p` |
+| Suplantación bloqueada | Cliente | Usuario con UID 10001 sin ticket | `Permiso denegado` |
+| Solo NFSv4 | Servidor | `cat /proc/fs/nfsd/versions` | `-3 +4 +4.1 +4.2` |
+| Cortafuegos | Servidor | `ufw status` | Solo los puertos de la tabla del apartado 9.2 |
 
 ---
 
-## 6. La solución integrada: Samba como controlador de dominio de Active Directory
+## 11. Alta de nuevos usuarios
 
-A lo largo de esta unidad y de la anterior hemos ido montando por separado las piezas que necesita una red bien administrada:
+Con el escenario securizado, dar de alta un usuario requiere **tres pasos** en el servidor:
+
+| Paso | Qué se hace | Dónde se explica |
+|---|---|---|
+| 1. Identidad | Crear su entrada en LDAP con su `uidNumber`, `gidNumber` y `homeDirectory`, con un LDIF o desde LAM | [Documento 01](./01_ldap-slapd.md) |
+| 2. Home | Crear su directorio en el servidor, copiar `/etc/skel` y asignar su UID y GID | [Documento 03, apartado 3.2](./03_perfiles_moviles.md#32-creación-de-los-homes-en-el-servidor) |
+| 3. Contraseña | Crear su principal en Kerberos con el mismo nombre que su `uid` | Este apartado |
+
+Por ejemplo, para una nueva alumna `s.diaz`:
+
+```bash
+root@ldap:~# kadmin.local -q "addprinc s.diaz"
+Authenticating as principal root/admin@IES.LOCAL with password.
+No policy specified for s.diaz@IES.LOCAL; defaulting to no policy
+Enter password for principal "s.diaz@IES.LOCAL":
+Re-enter password for principal "s.diaz@IES.LOCAL":
+Principal "s.diaz@IES.LOCAL" created.
+```
+
+Del mismo modo, al dar de **baja** a un usuario hay que eliminar también su principal (`kadmin.local -q "delprinc s.diaz"`); si no, podría seguir obteniendo tickets.
+
+> **Importante:** Un usuario que exista en LDAP pero no en Kerberos aparecerá en el cliente (`id s.diaz` funciona), pero **no podrá iniciar sesión**. Y uno que exista en Kerberos pero no en LDAP podrá obtener tickets, pero ningún equipo sabrá cuál es su UID ni su home.
+
+---
+
+## 12. Problemas frecuentes y diagnóstico
+
+| Síntoma | Causa habitual | Comprobación y solución |
+|---|---|---|
+| `kinit: Clock skew too great` | Los relojes difieren más de 5 minutos | `timedatectl` en ambos equipos; `systemctl restart systemd-timesyncd` |
+| `Server not found in Kerberos database` | El nombre del servicio no coincide con un principal: montaje por IP, línea `127.0.1.1` en `/etc/hosts` o principal mal escrito | `getent hosts ldap.ies.local`, revisar `/etc/hosts` y `kadmin.local -q listprincs` |
+| `mount.nfs4: access denied by server` | Falta el keytab del cliente, `rpc-gssd` no está activo o el montaje no indica `sec=krb5p` | `klist -k`, `systemctl status rpc-gssd`, `journalctl -u rpc-gssd` |
+| El usuario entra pero su home da `Permiso denegado` | No tiene ticket (por ejemplo, se usó `su` desde root) o caducó | `klist` como el usuario; `kinit` para obtenerlo de nuevo |
+| Los ficheros aparecen como `nobody` | El `Domain` de `/etc/idmapd.conf` no coincide, o el servidor no conoce al usuario | Comparar `Domain` en ambos equipos; `id usuario` en el servidor |
+| Nadie puede iniciar sesión en el cliente | SSSD no conecta con LDAP (certificado) o con el KDC | `journalctl -u sssd`, ficheros de `/var/log/sssd/`; `ldapsearch -x -ZZ ...` desde el cliente |
+| `TLS: hostname does not match` o fallo de certificado | Se conecta por IP o por un nombre distinto del certificado, o falta la CA | Usar `ldap.ies.local`; comprobar que `ca-ies.crt` está en `/usr/local/share/ca-certificates/` |
+| `ldap_bind: Confidentiality required (13)` | Autenticación simple sin cifrar | Añadir `-ZZ` y usar `-H ldap://ldap.ies.local` |
+| `passwd` no cambia la contraseña | Puerto 464 cerrado o `chpass_provider` incorrecto | `ufw status`, revisar `sssd.conf` |
+
+Herramientas de diagnóstico útiles:
+
+```bash
+root@ldap:~# journalctl -u krb5-kdc -f            # Peticiones que recibe el KDC
+root@ldap:~# journalctl -u slapd -f               # Conexiones LDAP
+root@cliente:~# journalctl -u rpc-gssd -f         # Obtención de tickets para NFS
+root@cliente:~# journalctl -u sssd -f             # Inicio de sesión
+root@cliente:~# KRB5_TRACE=/dev/stdout kinit a.garcia   # Traza detallada de Kerberos
+```
+
+> **Recuerda:** Cada vez que se cambia la configuración de SSSD conviene vaciar su caché con `sss_cache -E`, para no confundir los datos antiguos con los nuevos.
+
+---
+
+## 13. Riesgos que permanecen
+
+Ninguna configuración es invulnerable. Tras la securización, el escenario sigue teniendo estos puntos débiles, que un administrador debe conocer:
+
+| Riesgo | Explicación | Cómo mitigarlo |
+|---|---|---|
+| Root de un equipo con sesiones abiertas | Root puede leer las cachés de tickets (`/tmp/krb5cc_*`) de los usuarios que tengan sesión en **ese** equipo y usarlas hasta que caduquen. Además, el kernel del cliente conserva el contexto de seguridad NFS ya establecido para cada UID hasta que caduca el ticket, aunque el usuario haya cerrado la sesión o ejecutado `kdestroy` | Equipos de aula sin privilegios de administrador para los alumnos; tickets de duración moderada; `kdestroy` al cerrar la sesión |
+| El servidor es un punto único | LDAP, KDC y NFS están en la misma máquina: si cae o se compromete, cae todo | En producción, separar servicios y tener un KDC secundario |
+| Base de datos de Kerberos y keytabs | Quien obtenga `/etc/krb5.keytab` o la base de datos del KDC puede suplantar servicios o usuarios | Permisos `600`, copias de seguridad cifradas (`kdb5_util dump`), acceso restringido al servidor |
+| Lectura anónima del directorio | Cualquier equipo puede seguir consultando LDAP de forma anónima, aunque sin contraseñas | Restringir con ACL la lectura anónima y dar a SSSD un usuario de consulta |
+| LAM por HTTP | La contraseña del administrador viaja en claro hasta LAM | Servir LAM por HTTPS |
+| Contraseñas débiles | Kerberos protege la contraseña en la red, pero no si es fácil de adivinar | Políticas de contraseñas en Kerberos (`addpol`) |
+
+---
+
+## 14. La solución integrada: Samba como controlador de dominio de Active Directory
+
+A lo largo de estos documentos se han montado por separado las piezas que necesita una red bien administrada:
 
 - **OpenLDAP** para centralizar las identidades ([documento 01](./01_ldap-slapd.md)).
-- **NFS** para compartir los directorios y ofrecer perfiles móviles ([documentos 02](./02_NFS.md) y [03](./03_perfiles_moviles.md)).
-- **Kerberos** para autenticar de forma fuerte y cerrar la debilidad de la suplantación de UID (este documento).
-- **Samba** para compartir recursos con equipos Windows ([documento 05](./05_samba.md)).
+- **NFS** para compartir ficheros y ofrecer perfiles móviles ([documentos 02](./02_NFS.md) y [03](./03_perfiles_moviles.md)).
+- **Kerberos** y **TLS** para autenticar de forma fuerte y cifrar las comunicaciones (este documento).
 
-Cada servicio resuelve su parte, pero **integrarlos y mantenerlos coordinados es laborioso**: hay que configurar LDAP, después Kerberos, sincronizar ambos, ajustar SSSD, PAM y NSS en cada cliente… y aun así seguimos teniendo, como se vio en la práctica de Samba, el problema de que la contraseña de Samba es independiente de la del sistema.
+Cada servicio resuelve su parte, pero **integrarlos y mantenerlos coordinados es laborioso**: como se ha visto, cada usuario necesita una entrada en LDAP, un home y un principal en Kerberos; hay que gestionar certificados, keytabs, SSSD y PAM en cada equipo. Y aún falta dar servicio a los equipos Windows, que se abordará con Samba en el [documento 05](./05_samba.md).
 
-Existe una forma de tener **todas estas piezas trabajando juntas y ya integradas de fábrica**: promover un servidor **Samba a controlador de dominio de Active Directory** (AD DC). Desde la versión 4, Samba puede comportarse exactamente como un controlador de dominio de Windows, y lo consigue porque en su interior reúne los tres servicios que hemos estudiado:
+Existe una forma de tener **todas estas piezas trabajando juntas e integradas de fábrica**: un servidor **Samba como controlador de dominio de Active Directory** (AD DC). Desde la versión 4, Samba puede comportarse como un controlador de dominio de Windows, y lo consigue porque reúne en su interior los servicios estudiados:
 
 ```mermaid
 flowchart TB
@@ -363,39 +1288,28 @@ flowchart TB
     U["Clientes Linux"] --> ADDC
 ```
 
-### Por qué es una buena solución
-
-**1. Un único servicio con todo integrado.** En lugar de instalar y coordinar OpenLDAP, un KDC de MIT Kerberos y Samba por separado, el controlador de dominio los proporciona ya montados y hablando entre sí. Su directorio interno es LDAP, su autenticación es Kerberos y su compartición de ficheros es SMB. No hay que «pegar» los servicios: vienen unidos.
-
-**2. Autenticación fuerte de serie.** Active Directory usa **Kerberos como mecanismo de autenticación por defecto**. Esto significa que el problema de seguridad central de este documento la suplantación por UID y queda resuelto sin configuración adicional: los accesos se validan con tickets, no con la confianza en un número. Es exactamente la solución que hemos justificado, pero ya incorporada.
-
-**3. Una sola identidad y una sola contraseña.** Cada usuario tiene **una única cuenta** que le sirve para iniciar sesión en el equipo, acceder a las carpetas compartidas y usar las impresoras. Desaparece el problema que vimos con Samba, donde la contraseña del sistema y la de Samba eran distintas: aquí el propio dominio gestiona una credencial única.
-
-**4. Redes verdaderamente mixtas.** Un controlador de dominio Samba puede autenticar tanto a **equipos Windows** como a **equipos Linux** (estos últimos uniéndose al dominio con SSSD). Es la pieza que da pleno sentido al título de la unidad, «compartición de recursos en redes mixtas»: un único directorio para todos los sistemas operativos.
-
-**5. Administración centralizada y con directivas.** Además de usuarios y grupos, el dominio permite aplicar **directivas de grupo** (*GPO*), gestionar equipos, delegar permisos de administración y todo ello desde las mismas herramientas gráficas que se usan en un dominio Windows.
-
-### El paralelismo con lo estudiado
-
 | Pieza montada por separado en el curso | Su equivalente dentro del dominio AD |
 |---|---|
 | OpenLDAP (documento 01) | El directorio interno del controlador de dominio |
-| Kerberos (este documento) | La autenticación por defecto del dominio |
-| Samba en grupo de trabajo (documento 05) | La compartición de recursos del dominio |
+| Kerberos (documentos 02 y 04) | La autenticación por defecto del dominio, con una única contraseña por usuario |
 | Perfiles móviles con NFS (documento 03) | Los perfiles móviles y carpetas personales del dominio |
+| Samba en grupo de trabajo (documento 05) | La compartición de recursos del dominio |
 
-Haber montado cada servicio por separado tiene un enorme valor: permite **entender qué hace cada pieza por dentro**. Cuando después se administra un controlador de dominio, ya no es una caja negra, porque se sabe que ahí dentro hay un LDAP guardando los usuarios, un Kerberos emitiendo tickets y un Samba sirviendo los ficheros.
+Haber montado cada servicio por separado tiene un enorme valor: permite **entender qué hace cada pieza por dentro**. Cuando después se administra un controlador de dominio, ya no es una caja negra, porque se sabe que ahí dentro hay un LDAP guardando los usuarios, un Kerberos emitiendo tickets y un servidor de ficheros sirviendo los datos.
 
-> **Nota:** La instalación de un controlador de dominio con Samba se desarrolla en los [apuntes de ampliación de Samba como controlador de dominio](./ampliacion_samba/samba_ad_dc.md), y la de Active Directory con Windows Server es el contenido de las siguientes unidades del módulo. Llegarás a ellas sabiendo ya qué ocurre en este escenario, porque habrás construido a mano cada una de las piezas que el dominio integra.
+> **Nota:** La instalación de un controlador de dominio con Samba se desarrolla en los [apuntes de ampliación de Samba como controlador de dominio](./ampliacion_samba/samba_ad_dc.md), y la de Active Directory con Windows Server es el contenido de las siguientes unidades del módulo.
 
 ---
 
-## 7. Conclusión
+## 15. Conclusión
 
-El escenario de LDAP con NFS y perfiles móviles que hemos construido es funcional y didácticamente completo, pero descansa sobre un modelo de **confianza**: el servidor cree lo que el cliente le dice sobre quién es cada usuario. En un aula controlada es asumible; en un entorno real, no.
+El escenario de LDAP con NFS y perfiles móviles era funcional, pero descansaba sobre un modelo de **confianza**: el servidor creía lo que el cliente le decía sobre quién era cada usuario, y las contraseñas y los datos viajaban en claro.
 
-La debilidad más grave es la **suplantación de identidad por UID**: cualquiera con privilegios de root en un equipo cliente puede hacerse pasar por otro usuario y acceder a sus documentos, y la opción `root_squash` no lo impide.
+Tras la securización:
 
-La solución profesional es **Kerberos**, que reemplaza la confianza por autenticación criptográfica mediante tickets, de forma que el UID deja de ser una credencial y pasa a ser un mero identificador. En su nivel `krb5p`, además, cifra el tráfico, cubriendo también la escucha en la red. Completando el conjunto con LDAP sobre TLS, la infraestructura pasaría de ser un laboratorio a estar preparada para producción.
+- Los usuarios **demuestran** su identidad con Kerberos; la contraseña nunca viaja por la red.
+- El servidor NFS solo atiende peticiones con un **ticket válido**, y los datos viajan **cifrados** con `krb5p`.
+- El directorio LDAP se consulta por **TLS** y los clientes **verifican** el certificado del servidor.
+- Solo están abiertos los servicios y puertos necesarios.
 
-> **Recuerda:** La secuencia correcta al diseñar estos servicios refleja esta misma lógica: primero la **identidad** (LDAP), después los **datos** (NFS) y, cuando el entorno lo requiere, la **autenticación fuerte** que protege ambos (Kerberos). Cada capa resuelve un problema distinto y las tres se complementan.
+> **Recuerda:** La secuencia lógica al diseñar estos servicios es la que se ha seguido en la unidad: primero la **identidad** (LDAP), después los **datos** (NFS y perfiles móviles) y, finalmente, la **autenticación fuerte y el cifrado** que protegen ambos (Kerberos y TLS). Cada capa resuelve un problema distinto y las tres se complementan.
