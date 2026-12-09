@@ -9,6 +9,7 @@
    - [2.1. Máquinas y direccionamiento](#21-máquinas-y-direccionamiento)
    - [2.2. Comprobaciones en el servidor](#22-comprobaciones-en-el-servidor)
    - [2.3. Comprobaciones en el cliente](#23-comprobaciones-en-el-cliente)
+   - [2.4. Nombres de equipo y /etc/hosts](#24-nombres-de-equipo-y-etchosts)
 3. [Configuración del servidor NFS](#3-configuración-del-servidor-nfs)
    - [3.1. Instalación del servicio](#31-instalación-del-servicio)
    - [3.2. Creación de los homes en el servidor](#32-creación-de-los-homes-en-el-servidor)
@@ -33,9 +34,9 @@
 
 > **Convención de etiquetas usada en estos apuntes:**
 >
-> **SERVIDOR** — El paso se realiza en la máquina Ubuntu Server 26.04 LTS con `slapd` y NFS (`192.168.100.10`).
+> **SERVIDOR** — El paso se realiza en la máquina Ubuntu Server 26.04 LTS con `slapd` y NFS (`ldap.ies.local`, `192.168.100.10`).
 >
-> **CLIENTE** — El paso se realiza en la máquina Debian 13 del alumno o profesor (`192.168.100.20`).
+> **CLIENTE** — El paso se realiza en la máquina Debian 13 del alumno o profesor (`cliente.ies.local`, `192.168.100.20`).
 
 ---
 
@@ -69,11 +70,11 @@ La solución completa combina tres piezas que ya se han trabajado por separado:
 
 ```mermaid
 flowchart TB
-    subgraph SRV["Servidor 192.168.100.10"]
+    subgraph SRV["ldap.ies.local — 192.168.100.10"]
         LDAP["slapd (LDAP)<br>identidades: uid, uidNumber, gidNumber"]
         NFSS["NFS<br>exporta /home/alumnos y /home/profesores"]
     end
-    subgraph CLI["Cliente Debian 192.168.100.20"]
+    subgraph CLI["cliente.ies.local — 192.168.100.20"]
         SSSD["SSSD + PAM + NSS<br>autentica al usuario"]
         MNT["Montaje NFS en /home/alumnos"]
     end
@@ -101,7 +102,7 @@ Se parte del escenario ya montado en el [documento 01](./01_ldap-slapd.md), sin 
 | Equipo | Sistema | IP | Función |
 |---|---|---|---|
 | `ldap.ies.local` | Ubuntu Server 26.04 LTS | `192.168.100.10` | Servidor LDAP y, a partir de ahora, servidor NFS de los homes |
-| `cliente` | Debian 13 | `192.168.100.20` | Equipo del aula, ya integrado en el directorio mediante SSSD |
+| `cliente.ies.local` | Debian 13 | `192.168.100.20` | Equipo del aula, ya integrado en el directorio mediante SSSD. Hasta ahora se llamaba solo `cliente`; en el [apartado 2.4](#24-nombres-de-equipo-y-etchosts) recibe su nombre completo |
 
 Los usuarios y grupos del directorio, con sus identificadores numéricos y sus homes, son los definidos en el [documento 01](./01_ldap-slapd.md):
 
@@ -150,6 +151,54 @@ root@cliente:~# ping -c 2 192.168.100.10
 
 > **Importante:** Si `getent passwd a.garcia` no devuelve nada, el cliente ha perdido la integración con LDAP y no tiene sentido continuar: primero hay que resolver ese problema revisando SSSD, tal y como se explica en el apartado 10 del [documento 01](./01_ldap-slapd.md). El montaje NFS por sí solo no da acceso a nadie.
 
+### 2.4. Nombres de equipo y /etc/hosts
+
+En los apuntes de NFS se trabajó siempre con el **nombre completo** del servidor (`servidor.empresa.local`) y no con su IP. Aquí se hace lo mismo: el servidor se llamará siempre `ldap.ies.local` y el cliente recibe su nombre completo, `cliente.ies.local`.
+
+Con `sec=sys`, el método de este documento, los nombres no son imprescindibles. Pero en el [documento 04](./04_seguridad_del_escenario_y_kerberos.md) se implanta Kerberos, que **identifica a cada equipo por su nombre completo** ([requisitos de Kerberos](./02_NFS.md#86-requisitos-de-kerberos)). Dejarlo preparado desde ahora evita tener que cambiar después todos los montajes.
+
+**SERVIDOR**
+
+El servidor ya se llama `ldap.ies.local` ([documento 01](./01_ldap-slapd.md)). Se añade el cliente a `/etc/hosts` y se comprueba que no queda la línea `127.0.1.1` del instalador:
+
+```bash
+root@ldap:~# nano /etc/hosts
+root@ldap:~# cat /etc/hosts
+127.0.0.1       localhost
+192.168.100.10  ldap.ies.local     ldap
+192.168.100.20  cliente.ies.local  cliente
+root@ldap:~# hostname -f
+ldap.ies.local
+```
+
+**CLIENTE**
+
+Se le da al cliente su nombre completo y se dejan en `/etc/hosts` los dos equipos, **eliminando** la línea `127.0.1.1 cliente` que crea el instalador de Debian:
+
+```bash
+root@cliente:~# hostnamectl set-hostname cliente.ies.local
+root@cliente:~# nano /etc/hosts
+root@cliente:~# cat /etc/hosts
+127.0.0.1       localhost
+192.168.100.20  cliente.ies.local  cliente
+192.168.100.10  ldap.ies.local     ldap
+
+# The following lines are desirable for IPv6 capable hosts
+::1     localhost ip6-localhost ip6-loopback
+ff02::1 ip6-allnodes
+ff02::2 ip6-allrouters
+root@cliente:~# hostname -f
+cliente.ies.local
+root@cliente:~# ping -c 2 ldap.ies.local
+PING ldap.ies.local (192.168.100.10) 56(84) bytes of data.
+64 bytes from ldap.ies.local (192.168.100.10): icmp_seq=1 ttl=64 time=0.402 ms
+64 bytes from ldap.ies.local (192.168.100.10): icmp_seq=2 ttl=64 time=0.377 ms
+```
+
+> **Importante:** En cada línea de `/etc/hosts`, el **nombre completo va antes que el nombre corto**: el primer nombre es el que el sistema considera el nombre oficial del equipo. Y la línea `127.0.1.1` debe desaparecer: con ella, el nombre del equipo resolvería a una dirección de *loopback* y Kerberos fallaría en el documento 04.
+
+> **Nota:** El prompt seguirá mostrando `root@cliente`, porque Bash muestra el nombre del equipo solo hasta el primer punto.
+
 ---
 
 ## 3. Configuración del servidor NFS
@@ -167,11 +216,11 @@ root@ldap:~# apt update && apt install nfs-kernel-server -y
 Verificar que el servicio ha quedado activo:
 
 ```bash
-root@ldap:~# systemctl is-active nfs-kernel-server
+root@ldap:~# systemctl is-active nfs-server
 active
 ```
 
-> **Nota:** En un centro real, el servidor de directorio y el servidor de ficheros suelen ser máquinas distintas por motivos de rendimiento y disponibilidad. En esta práctica se concentran en un único equipo para simplificar el escenario, pero la configuración es idéntica: solo cambiaría la dirección IP a la que apuntan los clientes.
+> **Nota:** En un centro real, el servidor de directorio y el servidor de ficheros suelen ser máquinas distintas por motivos de rendimiento y disponibilidad. En esta práctica se concentran en un único equipo para simplificar el escenario, pero la configuración es idéntica: solo cambiaría el nombre del servidor al que apuntan los clientes.
 
 ### 3.2. Creación de los homes en el servidor
 
@@ -280,8 +329,8 @@ Añadir al final del fichero las siguientes líneas:
 | `192.168.100.0/24` | Solo los equipos de la red del aula pueden montar los homes. Nunca debe exportarse a `*` (cualquier equipo). |
 | `rw` | Imprescindible: el usuario tiene que poder guardar sus trabajos, no solo leerlos. |
 | `sync` | Confirma cada escritura en disco antes de responder. Con datos de alumnado, la integridad prima sobre la velocidad. |
-| `no_subtree_check` | Se exporta un subdirectorio (`/home/alumnos`) y no una partición completa; esta opción evita la sobrecarga y los fallos al renombrar ficheros abiertos. |
-| `root_squash` | El `root` de un equipo del aula queda degradado a `nobody` sobre la exportación: no puede leer ni manipular los homes de los usuarios. |
+| `no_subtree_check` | Se exporta un subdirectorio (`/home/alumnos`) y no una partición completa; esta opción evita la sobrecarga y los fallos al renombrar ficheros abiertos. Es la opción recomendada ([por qué](./02_NFS.md#43-opciones-de-exportación)). |
+| `root_squash` | El `root` de un equipo del aula queda degradado a `nobody` sobre la exportación: **actuando como root** no puede leer ni manipular los homes de los usuarios (pero sí haciéndose pasar por ellos, como se advierte más abajo). |
 
 > **Importante:** Mantener `root_squash` es posible precisamente porque los homes ya están creados en el servidor (apartado 3.2). Si se hubiese dejado que el cliente los creara con `pam_mkhomedir`, habría hecho falta `no_root_squash` —el módulo se ejecuta como root en el cliente— y cualquier alumno con privilegios de administrador en un PC del aula tendría control total sobre los ficheros de todos sus compañeros.
 
@@ -333,8 +382,8 @@ root@cliente:~# apt update && apt install nfs-common -y
 Comprobar desde el cliente qué está exportando el servidor. Es la forma más rápida de verificar que la configuración del servidor es correcta y visible desde la red:
 
 ```bash
-root@cliente:~# showmount -e 192.168.100.10
-Export list for 192.168.100.10:
+root@cliente:~# showmount -e ldap.ies.local
+Export list for ldap.ies.local:
 /home/profesores 192.168.100.0/24
 /home/alumnos    192.168.100.0/24
 ```
@@ -403,17 +452,30 @@ Comentar la línea del módulo anteponiendo una almohadilla:
 Antes de configurar el montaje permanente conviene probarlo a mano, ya que un error en `/etc/fstab` puede afectar al arranque del sistema:
 
 ```bash
-root@cliente:~# mount -t nfs 192.168.100.10:/home/alumnos /home/alumnos
-root@cliente:~# mount -t nfs 192.168.100.10:/home/profesores /home/profesores
+root@cliente:~# mount -t nfs4 ldap.ies.local:/home/alumnos /home/alumnos
+root@cliente:~# mount -t nfs4 ldap.ies.local:/home/profesores /home/profesores
 ```
 
 Verificar que ambos montajes aparecen y que el sistema de ficheros es `nfs4`:
 
 ```bash
 root@cliente:~# df -Th | grep nfs
-192.168.100.10:/home/alumnos     nfs4   24G  7,2G   16G  32% /home/alumnos
-192.168.100.10:/home/profesores  nfs4   24G  7,2G   16G  32% /home/profesores
+ldap.ies.local:/home/alumnos     nfs4   24G  7,2G   16G  32% /home/alumnos
+ldap.ies.local:/home/profesores  nfs4   24G  7,2G   16G  32% /home/profesores
 ```
+
+Y comprobar qué se ha negociado realmente:
+
+```bash
+root@cliente:~# nfsstat -m
+/home/alumnos from ldap.ies.local:/home/alumnos
+ Flags:	rw,relatime,vers=4.2,rsize=1048576,wsize=1048576,namlen=255,hard,proto=tcp,timeo=600,retrans=2,sec=sys,clientaddr=192.168.100.20,local_lock=none,addr=192.168.100.10
+
+/home/profesores from ldap.ies.local:/home/profesores
+ Flags:	rw,relatime,vers=4.2,rsize=1048576,wsize=1048576,namlen=255,hard,proto=tcp,timeo=600,retrans=2,sec=sys,clientaddr=192.168.100.20,local_lock=none,addr=192.168.100.10
+```
+
+Se ha montado con **NFSv4.2** y **`sec=sys`**: el servidor se cree el UID que le envía el cliente. Funciona porque LDAP garantiza que los números son los mismos en todos los equipos, pero no protege de la suplantación (se corrige en el documento 04).
 
 > **Nota:** Ambos montajes muestran el mismo tamaño y ocupación porque no son dos discos distintos: son dos directorios de la misma partición del servidor. Lo que informa `df` es el espacio de esa partición.
 
@@ -441,12 +503,14 @@ root@cliente:~# nano /etc/fstab
 Añadir al final del fichero las dos líneas siguientes:
 
 ```text
-192.168.100.10:/home/alumnos     /home/alumnos     nfs  defaults,_netdev,x-systemd.automount,x-systemd.mount-timeout=10  0  0
-192.168.100.10:/home/profesores  /home/profesores  nfs  defaults,_netdev,x-systemd.automount,x-systemd.mount-timeout=10  0  0
+ldap.ies.local:/home/alumnos     /home/alumnos     nfs4  defaults,_netdev,x-systemd.automount,x-systemd.mount-timeout=10  0  0
+ldap.ies.local:/home/profesores  /home/profesores  nfs4  defaults,_netdev,x-systemd.automount,x-systemd.mount-timeout=10  0  0
 ```
 
-| Opción | Descripción |
+| Campo u opción | Descripción |
 |---|---|
+| `ldap.ies.local:/home/alumnos` | Servidor, por su nombre completo, y ruta exportada |
+| `nfs4` | Se exige NFSv4 |
 | `defaults` | Conjunto de opciones habituales: lectura y escritura, montaje automático, permitir ejecución de binarios, etc. |
 | `_netdev` | Indica que el recurso depende de la red. `systemd` no intentará montarlo hasta que la red esté disponible, evitando el fallo típico de los montajes de red en el arranque. |
 | `x-systemd.automount` | El recurso no se monta durante el arranque, sino la **primera vez que se accede a él**. El equipo arranca con normalidad aunque el servidor no responda. |
@@ -515,7 +579,7 @@ a.garcia@cliente:~$ pwd
 /home/alumnos/a.garcia
 a.garcia@cliente:~$ df -h .
 S.ficheros                  Tamaño Usados  Disp Uso% Montado en
-192.168.100.10:/home/alumnos    24G   7,2G   16G  32% /home/alumnos
+ldap.ies.local:/home/alumnos    24G   7,2G   16G  32% /home/alumnos
 ```
 
 La salida de `df -h .` confirma que el directorio actual **no está en el disco del equipo**, sino en el servidor. Crear un fichero de prueba y cerrar la sesión:
@@ -548,13 +612,27 @@ Trabajo de SORE realizado en el cliente
 La verificación anterior demuestra que el home está centralizado, pero no que sea **móvil**. Para comprobarlo de verdad hace falta un segundo equipo del aula:
 
 1. Apagar el cliente y **clonar la máquina virtual** en VirtualBox, marcando la opción de: **Generar nuevas direcciones MAC para todos los adaptadores de red**.
-2. Arrancar el clon y cambiarle el nombre de host y la dirección IP para que no colisionen con los del original:
+2. Arrancar el clon y cambiarle el nombre de host, la dirección IP y `/etc/hosts` para que no colisionen con los del original. Se edita la configuración de red del clon para asignarle la dirección `192.168.100.21` y se le da su propio nombre completo:
 
 ```bash
-root@cliente:~# hostnamectl set-hostname cliente2
+root@cliente:~# hostnamectl set-hostname cliente2.ies.local
+root@cliente:~# nano /etc/hosts
+root@cliente:~# cat /etc/hosts
+127.0.0.1       localhost
+192.168.100.21  cliente2.ies.local  cliente2
+192.168.100.20  cliente.ies.local   cliente
+192.168.100.10  ldap.ies.local      ldap
+...
+root@cliente:~# reboot
 ```
 
-Editar la configuración de red del clon para asignarle la dirección `192.168.100.21`, y reiniciar. A partir de ahí, iniciar sesión en el **segundo** equipo con la misma alumna:
+3. En el **servidor** y en el **cliente original** se añade también la línea del nuevo equipo a `/etc/hosts`:
+
+```text
+192.168.100.21  cliente2.ies.local  cliente2
+```
+
+4. Iniciar sesión en el **segundo** equipo con la misma alumna:
 
 ```bash
 root@cliente2:~# su - a.garcia
@@ -610,7 +688,7 @@ root@cliente:~# nano /etc/auto.alumnos
 ```
 
 ```text
-*   -fstype=nfs4,rw   192.168.100.10:/home/alumnos/&
+*   -fstype=nfs4,rw   ldap.ies.local:/home/alumnos/&
 ```
 
 ```bash
@@ -618,13 +696,13 @@ root@cliente:~# nano /etc/auto.profesores
 ```
 
 ```text
-*   -fstype=nfs4,rw   192.168.100.10:/home/profesores/&
+*   -fstype=nfs4,rw   ldap.ies.local:/home/profesores/&
 ```
 
 | Elemento | Descripción |
 |---|---|
 | `*` | Clave comodín: representa cualquier subdirectorio solicitado dentro del punto de montaje |
-| `&` | Se sustituye por el valor que ha tomado el comodín. Si se accede a `/home/alumnos/a.garcia`, monta `192.168.100.10:/home/alumnos/a.garcia` |
+| `&` | Se sustituye por el valor que ha tomado el comodín. Si se accede a `/home/alumnos/a.garcia`, monta `ldap.ies.local:/home/alumnos/a.garcia` |
 | `-fstype=nfs4` | Tipo de sistema de ficheros que se va a montar |
 | `--timeout=60` | Segundos de inactividad tras los cuales el recurso se desmonta automáticamente |
 
@@ -642,7 +720,7 @@ root@cliente:~# ls /home/alumnos/
 root@cliente:~# ls /home/alumnos/a.garcia/
 trabajo.txt
 root@cliente:~# df -h | grep a.garcia
-192.168.100.10:/home/alumnos/a.garcia   24G  7,2G   16G  32% /home/alumnos/a.garcia
+ldap.ies.local:/home/alumnos/a.garcia   24G  7,2G   16G  32% /home/alumnos/a.garcia
 ```
 
 > **Nota:** El listado inicial vacío es el comportamiento normal y esperado de `autofs` con mapas de comodín: el servicio no sabe qué directorios existen en el servidor hasta que alguien los solicita por su nombre. El inicio de sesión de un usuario provoca ese acceso automáticamente.
@@ -656,22 +734,23 @@ root@cliente:~# df -h | grep a.garcia
 | Síntoma | Causa habitual | Comprobación y solución |
 |---|---|---|
 | El usuario inicia sesión pero aparece `Could not chdir to home directory` | El montaje NFS no está activo o el usuario no tiene home provisionado en el servidor | `df -h \| grep nfs` en el cliente y `ls -ln /home/alumnos/` en el servidor |
-| El inicio de sesión se queda bloqueado | El servidor NFS no responde y el montaje es de tipo `hard` sin `automount` | Comprobar `ping 192.168.100.10` y `showmount -e 192.168.100.10`; añadir `x-systemd.automount` |
+| El inicio de sesión se queda bloqueado | El servidor NFS no responde y el montaje es de tipo `hard` sin `automount` | Comprobar `ping ldap.ies.local` y `showmount -e ldap.ies.local`; añadir `x-systemd.automount` |
 | Los ficheros aparecen como propiedad de `nobody` | La exportación tiene `all_squash`, o los ficheros se crearon como `root` desde el cliente (`root_squash`) | Revisar `/etc/exports` y comprobar con `ls -ln` en el servidor el UID real de los ficheros |
 | Los ficheros aparecen como propiedad de **otro usuario** o con un número en lugar de un nombre | El UID del fichero no corresponde a ningún usuario del directorio, o el cliente no consulta LDAP (SSSD parado) | Comparar `ls -ln` en el servidor con `getent passwd` en el cliente |
 | `Permission denied` al guardar en el home | Los permisos del home en el servidor no corresponden al UID del usuario | En el servidor: `chown -R uid:gid` y `chmod 700` sobre el home |
 | El alumno entra pero su escritorio está vacío y sus ficheros no se ven en el servidor | El montaje falló y `pam_mkhomedir` creó un home local vacío | Verificar que `pam_mkhomedir` está desactivado (punto 4.3) y revisar el montaje |
 | El equipo tarda muchísimo en arrancar | Falta `_netdev` o `x-systemd.automount` en `/etc/fstab` | Revisar las opciones de montaje y ejecutar `systemctl daemon-reload` |
 | `getent passwd a.garcia` no devuelve nada | Problema de SSSD o de conectividad con LDAP, no de NFS | `systemctl status sssd` y `journalctl -u sssd -f` |
+| `mount.nfs4: Failed to resolve server ldap.ies.local` | El cliente no sabe resolver el nombre del servidor | Revisar `/etc/hosts` en el cliente ([apartado 2.4](#24-nombres-de-equipo-y-etchosts)) y `getent hosts ldap.ies.local` |
 
 Herramientas de diagnóstico útiles durante la puesta en marcha:
 
 ```bash
-root@cliente:~# showmount -e 192.168.100.10
-root@cliente:~# mount | grep nfs
+root@cliente:~# showmount -e ldap.ies.local
+root@cliente:~# nfsstat -m
 root@cliente:~# journalctl -u sssd -f
 root@ldap:~# exportfs -v
-root@ldap:~# journalctl -u nfs-kernel-server --no-pager | tail -20
+root@ldap:~# journalctl -u nfs-server --no-pager | tail -20
 ```
 
 > **Recuerda:** Ante cualquier fallo, el primer paso es determinar si el problema es de **identidad** (LDAP/SSSD) o de **datos** (NFS). Si `getent passwd` funciona pero el home no está disponible, el problema es de NFS; si `getent passwd` no devuelve nada, el problema es de LDAP y NFS no tiene nada que ver.
@@ -696,12 +775,12 @@ El documento debe constar de los siguientes elementos:
 
 Pasos a realizar:
 
-- a) Comprueba y documenta el estado de partida: servicio LDAP activo y resolución de usuarios en el cliente.
+- a) Comprueba y documenta el estado de partida: servicio LDAP activo y resolución de usuarios en el cliente. Asigna al cliente su nombre completo y configura `/etc/hosts` en ambos equipos.
 - b) Crea en el servidor los homes de todos los usuarios del directorio, e instala y configura el servidor NFS exportando `/home/alumnos` y `/home/profesores` únicamente a la red del aula. Justifica cada una de las opciones de exportación elegidas.
 - c) Prepara el cliente: retira los homes locales, desactiva `pam_mkhomedir` y explica por qué es necesario hacerlo.
 - d) Configura el montaje permanente de ambos recursos y demuestra que sobrevive a un reinicio del equipo.
 - e) Verifica el perfil móvil: inicia sesión con un alumno, crea un fichero y comprueba desde el servidor que se ha escrito allí con el UID correcto.
-- f) Clona el cliente para disponer de un segundo equipo y demuestra que el mismo usuario accede a sus ficheros desde ambas máquinas.
+- f) Clona el cliente para disponer de un segundo equipo (`cliente2.ies.local`, `192.168.100.21`) y demuestra que el mismo usuario accede a sus ficheros desde ambas máquinas.
 - g) Sustituye el montaje de `/etc/fstab` por `autofs` y comprueba que los homes se montan bajo demanda.
 
 **Ponderación de la corrección:**

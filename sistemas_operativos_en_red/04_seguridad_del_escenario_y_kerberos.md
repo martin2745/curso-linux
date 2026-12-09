@@ -43,12 +43,14 @@
     - [10.1. El ataque de suplantación ya no funciona](#101-el-ataque-de-suplantación-ya-no-funciona)
     - [10.2. Inicio de sesión y tickets](#102-inicio-de-sesión-y-tickets)
     - [10.3. El tráfico viaja cifrado](#103-el-tráfico-viaja-cifrado)
-    - [10.4. Lista de comprobación](#104-lista-de-comprobación)
+    - [10.4. Movilidad con un segundo equipo](#104-movilidad-con-un-segundo-equipo)
+    - [10.5. Lista de comprobación](#105-lista-de-comprobación)
 11. [Alta de nuevos usuarios](#11-alta-de-nuevos-usuarios)
 12. [Problemas frecuentes y diagnóstico](#12-problemas-frecuentes-y-diagnóstico)
 13. [Riesgos que permanecen](#13-riesgos-que-permanecen)
 14. [La solución integrada: Samba como controlador de dominio de Active Directory](#14-la-solución-integrada-samba-como-controlador-de-dominio-de-active-directory)
 15. [Conclusión](#15-conclusión)
+16. [Ejercicio 4.2](#16-ejercicio-42)
 
 ---
 
@@ -57,6 +59,8 @@
 > **SERVIDOR** — El paso se realiza en la máquina Ubuntu Server 26.04 LTS con `slapd` y NFS (`ldap.ies.local`, `192.168.100.10`). A partir de este documento será también el KDC de Kerberos.
 >
 > **CLIENTE** — El paso se realiza en la máquina Debian 13 del aula (`cliente.ies.local`, `192.168.100.20`), integrada en LDAP con SSSD y con los homes montados por NFS.
+>
+> **SEGUNDO CLIENTE** — El paso se realiza en el clon del cliente (`cliente2.ies.local`, `192.168.100.21`). Solo aparece en el [apartado 10.4](#104-movilidad-con-un-segundo-equipo).
 
 ---
 
@@ -188,7 +192,7 @@ En la captura aparecen, en claro, el DN de la alumna y su contraseña (`abc123.`
 
 ### 2.4. Confianza en la dirección IP
 
-Las exportaciones de NFS se restringen a la red `192.168.100.0/24` y el cliente localiza el directorio por su IP. Ambas cosas son barreras débiles:
+Las exportaciones de NFS se restringen a la red `192.168.100.0/24` y SSSD localiza el directorio LDAP por su IP (`ldap_uri = ldap://192.168.100.10`), sin comprobar quién responde. Ambas cosas son barreras débiles:
 
 - Basta con conectar un equipo a la red y asignarle una IP del rango para que el servidor NFS lo acepte como cliente legítimo.
 - El cliente tampoco **comprueba la identidad del servidor**: si alguien suplantara la IP del servidor LDAP, el cliente aceptaría sus respuestas y podría recibir usuarios o UID falsos. Por eso SSSD está configurado con `ldap_tls_reqcert = never`.
@@ -311,12 +315,13 @@ Con este diseño, el KDC (MIT Kerberos) tiene **su propia base de datos de clave
 
 Kerberos identifica a los equipos y servicios **por su nombre completo** (FQDN): el servicio NFS es `nfs/ldap.ies.local` y el cliente, `host/cliente.ies.local`. Ambos equipos deben resolver esos nombres a sus **IP reales**, en ambos sentidos.
 
+Los nombres completos ya se configuraron en el [documento 03, apartado 2.4](./03_perfiles_moviles.md#24-nombres-de-equipo-y-etchosts). Aquí solo se comprueba que siguen bien, porque con Kerberos un error en este punto impide todo lo demás.
+
 **SERVIDOR**
 
-El servidor ya se llama `ldap.ies.local` ([documento 01](./01_ldap-slapd.md)). Se comprueba que `/etc/hosts` **no** contiene la línea `127.0.1.1` del instalador y se añade el cliente:
+Se comprueba que el servidor se llama `ldap.ies.local`, que conoce al cliente y que `/etc/hosts` **no** contiene la línea `127.0.1.1` del instalador:
 
 ```bash
-root@ldap:~# nano /etc/hosts
 root@ldap:~# cat /etc/hosts
 127.0.0.1       localhost
 192.168.100.10  ldap.ies.local     ldap
@@ -329,11 +334,9 @@ ldap.ies.local
 
 **CLIENTE**
 
-Hasta ahora el cliente se llamaba simplemente `cliente`. Se le da su nombre completo y se añaden ambos equipos a `/etc/hosts`, eliminando también la línea `127.0.1.1` que crea el instalador de Debian:
+Se hace la misma comprobación en el cliente:
 
 ```bash
-root@cliente:~# hostnamectl set-hostname cliente.ies.local
-root@cliente:~# nano /etc/hosts
 root@cliente:~# cat /etc/hosts
 127.0.0.1       localhost
 192.168.100.20  cliente.ies.local  cliente
@@ -349,7 +352,9 @@ root@cliente:~# getent hosts ldap.ies.local
 192.168.100.10  ldap.ies.local ldap
 ```
 
-> **Nota:** El prompt seguirá mostrando `root@cliente`, porque Bash muestra el nombre del equipo solo hasta el primer punto.
+> **Advertencia:** Si `hostname -f` en el cliente devuelve `cliente` (sin dominio) o el nombre que puso el instalador, falta el paso del documento 03: `hostnamectl set-hostname cliente.ies.local` y `/etc/hosts` sin la línea `127.0.1.1`. Kerberos construye el nombre de cada equipo a partir de `hostname -f`, y si no coincide con su principal, el montaje fallará.
+
+> **Nota:** Si en el documento 03 se clonó un segundo equipo (`cliente2`), conviene apagarlo durante este documento. Se volverá a crear a partir del cliente ya securizado en el [apartado 10.4](#104-movilidad-con-un-segundo-equipo).
 
 ### 4.3. Sincronización horaria
 
@@ -676,7 +681,7 @@ kadmin.local:  quit
 |---|---|
 | `admin/admin` | Administrar el reino desde otros equipos con `kadmin` |
 | `nfs/ldap.ies.local` | Identidad del servicio NFS. Su clave se guarda en el keytab del servidor con `ktadd` |
-| `host/cliente.ies.local` | Identidad del equipo cliente. Su clave se descargará desde el cliente (apartado [8.2](#82-keytab-del-equipo)) |
+| `host/cliente.ies.local` | Identidad del equipo cliente. Su clave se descargará desde el cliente (apartado [8.2](#82-keytab-del-equipo)). **Cada equipo cliente necesita el suyo** ([apartado 10.4](#104-movilidad-con-un-segundo-equipo)) |
 
 2. Se crean los principales de **todos los usuarios del directorio**, con el mismo nombre que su `uid` de LDAP. Para no escribirlos uno a uno se usa un bucle con `kadmin.local -q`, que ejecuta una sola orden:
 
@@ -821,12 +826,20 @@ drwx------ 2 m.fernandez alumnos 4096 ago 19 18:04 m.fernandez
 
 1. Se fija el dominio de traducción de identidades en `/etc/idmapd.conf` (sección `[General]`):
 
+```bash
+root@ldap:~# nano /etc/idmapd.conf
+```
+
 ```ini
 [General]
 Domain = ies.local
 ```
 
 2. Se añade `sec=krb5p` a las exportaciones del [documento 03](./03_perfiles_moviles.md) en `/etc/exports`. Se modifican las líneas existentes, sin añadir otras nuevas para los mismos directorios:
+
+```bash
+root@ldap:~# nano /etc/exports
+```
 
 ```text
 # Perfiles móviles - homes de los alumnos
@@ -903,6 +916,10 @@ cliente.ies.local
 > **Importante:** `hostname -f` debe devolver `cliente.ies.local` ([apartado 4.2](#42-nombres-de-equipo-y-etchosts)). `rpc.gssd` busca en el keytab la clave `host/<nombre completo del equipo>`: si el equipo conserva el nombre del instalador (por ejemplo `debian`), no la encuentra y el montaje falla con `Operation not permitted`.
 
 3. Se fija el mismo dominio en `/etc/idmapd.conf`:
+
+```bash
+root@cliente:~# nano /etc/idmapd.conf
+```
 
 ```ini
 [General]
@@ -1008,7 +1025,7 @@ uid=10001(a.garcia) gid=10000(alumnos) grupos=10000(alumnos),30001(smr1)
 
 **CLIENTE**
 
-Los montajes del [documento 03](./03_perfiles_moviles.md) deben cambiar en dos cosas: se añade `sec=krb5p` y el servidor se indica **por su nombre**, porque `rpc.gssd` construye a partir de él el nombre del servicio (`nfs/ldap.ies.local`).
+Los montajes del [documento 03](./03_perfiles_moviles.md) ya usan el nombre del servidor (`ldap.ies.local`), que es imprescindible con Kerberos: `rpc.gssd` construye a partir de él el nombre del servicio (`nfs/ldap.ies.local`). Solo hay que añadir **`sec=krb5p`**.
 
 **Con autofs** (configuración final del documento 03), se modifican los mapas `/etc/auto.alumnos` y `/etc/auto.profesores`:
 
@@ -1039,7 +1056,9 @@ root@cliente:~# systemctl daemon-reload
 root@cliente:~# mount -a
 ```
 
-> **Importante:** Si en el cliente se deja la IP (`192.168.100.10:/home/...`) en lugar del nombre, el montaje falla con `access denied by server`: el cliente pediría un ticket para un servicio con un nombre que no existe en el KDC.
+> **Importante:** Si en algún montaje se usara la IP (`192.168.100.10:/home/...`) en lugar del nombre, fallaría con `access denied by server`: el cliente pediría un ticket para un servicio con un nombre que no existe en el KDC.
+
+> **Nota:** Si el montaje falla con `Operation not permitted`, el procedimiento para averiguar si el fallo está en el cliente o en el servidor es el del [apartado 9.14 de los apuntes de NFS](./02_NFS.md#914-fase-2-configuración-kerberos-del-cliente): se mira la caché de máquina con `klist -c /tmp/krb5ccmachine_IES.LOCAL` y, según aparezca o no el ticket `nfs/ldap.ies.local`, se revisa un lado u otro.
 
 ---
 
@@ -1102,7 +1121,7 @@ root@ldap:~# ufw status numbered
 
 > **Advertencia:** La regla del puerto 22 se añade **antes** de `ufw enable`. Si se activa el cortafuegos sin ella mientras se administra el servidor por SSH, la conexión se corta y solo se podrá recuperar desde la consola de la máquina virtual.
 
-> **Nota:** El puerto 749 solo se necesita mientras se den de alta equipos desde otras máquinas con `kadmin`. Una vez configurados todos los clientes, puede cerrarse (`ufw delete allow from 192.168.100.0/24 to any port 749 proto tcp`) y administrar Kerberos solo desde el propio servidor con `kadmin.local`.
+> **Nota:** El puerto 749 solo se necesita mientras se den de alta equipos desde otras máquinas con `kadmin`, como el segundo cliente del [apartado 10.4](#104-movilidad-con-un-segundo-equipo). Una vez configurados todos los clientes, puede cerrarse (`ufw delete allow from 192.168.100.0/24 to any port 749 proto tcp`) y administrar Kerberos solo desde el propio servidor con `kadmin.local`.
 
 ---
 
@@ -1187,6 +1206,8 @@ a.garcia@cliente:~$ exit
 
 La alumna no ha tenido que hacer nada especial: al iniciar sesión, SSSD obtuvo su **TGT** con la contraseña y, al acceder a su home, `rpc.gssd` pidió el **ticket de servicio** para el NFS.
 
+> **Recuerda:** En la práctica de los apuntes de NFS, el ticket automático al iniciar sesión se conseguía instalando `libpam-krb5` ([apartado 9.16](./02_NFS.md#916-verificación-final)), y había que igualar la contraseña local con la de Kerberos. Aquí no hace falta ninguna de las dos cosas: **SSSD con `auth_provider = krb5` ya hace ese trabajo**, y los usuarios del directorio no tienen contraseña local, solo la de Kerberos. No debe instalarse `libpam-krb5` en este cliente: se pediría la contraseña dos veces o se obtendrían dos tickets.
+
 > **Nota:** El nombre de la caché lleva un sufijo aleatorio (`_rB4tQx`) que añade SSSD. Puede aparecer también un ticket para `host/cliente.ies.local`, que SSSD utiliza para validar el TGT (`krb5_validate`).
 
 3. Se comprueba el montaje:
@@ -1211,7 +1232,94 @@ listening on enp0s3, link-type EN10MB (Ethernet), snapshot length 262144 bytes
 
 `grep` no encuentra nada: la contraseña ya no viaja (se usa Kerberos), las consultas LDAP van dentro de TLS y el contenido de los ficheros va cifrado con `krb5p`. Si se quita el `grep`, se ven pasar los paquetes, pero su contenido es ilegible.
 
-### 10.4. Lista de comprobación
+### 10.4. Movilidad con un segundo equipo
+
+En el [documento 03](./03_perfiles_moviles.md#63-prueba-de-movilidad-real) se demostró la movilidad clonando el cliente. Con Kerberos hay que tener en cuenta algo nuevo: **cada equipo es una identidad propia** en el reino. El clon hereda el keytab del original, que contiene la clave de `host/cliente.ies.local`; si se queda con él, su nombre (`cliente2.ies.local`) no coincide con ninguna clave del keytab y el montaje falla con `Operation not permitted`. Es el mismo error que aparece cuando un equipo conserva el nombre que le dio el instalador.
+
+Para dar de alta un equipo nuevo hacen falta tres cosas: **su nombre**, **su principal** en el KDC y **su propio keytab**.
+
+**CLIENTE**
+
+1. Se apaga el cliente ya securizado y se **clona de nuevo** en VirtualBox, marcando *Generar nuevas direcciones MAC para todos los adaptadores de red*. Si existía el clon del documento 03, se elimina: es más sencillo partir de un cliente que ya tiene toda la configuración de este documento (CA, `krb5.conf`, SSSD, `idmapd.conf` y autofs) que repetirla.
+
+**SEGUNDO CLIENTE**
+
+2. Se arranca el clon, se le asigna la IP `192.168.100.21` en su configuración de red y se le da su nombre completo:
+
+```bash
+root@cliente:~# hostnamectl set-hostname cliente2.ies.local
+root@cliente:~# nano /etc/hosts
+root@cliente:~# cat /etc/hosts
+127.0.0.1       localhost
+192.168.100.21  cliente2.ies.local  cliente2
+192.168.100.20  cliente.ies.local   cliente
+192.168.100.10  ldap.ies.local      ldap
+...
+```
+
+**SERVIDOR** y **CLIENTE**
+
+3. En el servidor y en el cliente original debe estar el nuevo equipo en `/etc/hosts`. Si no se añadió ya en el documento 03, se añade ahora:
+
+```text
+192.168.100.21  cliente2.ies.local  cliente2
+```
+
+**SERVIDOR**
+
+4. Se crea el principal del nuevo equipo:
+
+```bash
+root@ldap:~# kadmin.local -q "addprinc -randkey host/cliente2.ies.local"
+Authenticating as principal root/admin@IES.LOCAL with password.
+No policy specified for host/cliente2.ies.local@IES.LOCAL; defaulting to no policy
+Principal "host/cliente2.ies.local@IES.LOCAL" created.
+```
+
+**SEGUNDO CLIENTE**
+
+5. Se borra el keytab heredado del original y se descarga el propio:
+
+```bash
+root@cliente:~# rm /etc/krb5.keytab
+root@cliente:~# kadmin -p admin/admin -q "ktadd host/cliente2.ies.local"
+Authenticating as principal admin/admin with password.
+Password for admin/admin@IES.LOCAL:
+Entry for principal host/cliente2.ies.local with kvno 2, encryption type aes256-cts-hmac-sha1-96 added to keytab FILE:/etc/krb5.keytab.
+Entry for principal host/cliente2.ies.local with kvno 2, encryption type aes128-cts-hmac-sha1-96 added to keytab FILE:/etc/krb5.keytab.
+root@cliente:~# klist -k
+Keytab name: FILE:/etc/krb5.keytab
+KVNO Principal
+---- --------------------------------------------------------------------------
+   2 host/cliente2.ies.local@IES.LOCAL
+   2 host/cliente2.ies.local@IES.LOCAL
+root@cliente:~# reboot
+```
+
+> **Advertencia:** En el clon **nunca** debe ejecutarse `ktadd host/cliente.ies.local`. `ktadd` genera una clave nueva cada vez: el KDC pasaría a la versión 3 (KVNO) y el keytab del cliente original, que sigue con la versión 2, dejaría de valer. El original no podría montar los homes ni validar inicios de sesión.
+
+6. Tras el reinicio, el prompt ya muestra `cliente2`. Se inicia sesión con la misma alumna desde un usuario normal:
+
+```bash
+usuario@cliente2:~$ hostname -f
+cliente2.ies.local
+usuario@cliente2:~$ su - a.garcia
+Contraseña:
+a.garcia@cliente2:~$ cat trabajo.txt
+Trabajo de SORE realizado en el cliente
+a.garcia@cliente2:~$ klist | grep -e Default -e nfs
+Default principal: a.garcia@IES.LOCAL
+07/12/26 11:52:40  07/12/26 21:52:30  nfs/ldap.ies.local@
+a.garcia@cliente2:~$ exit
+usuario@cliente2:~$ nfsstat -m | grep -o "sec=[a-z0-9]*"
+sec=krb5p
+```
+
+El fichero guardado desde el primer equipo está disponible en el segundo, con la misma contraseña, un ticket propio en cada equipo y el tráfico cifrado: el perfil móvil funciona también en el escenario securizado.
+
+> **Recuerda:** Cada equipo nuevo del aula necesita estos mismos pasos: nombre completo, entrada en `/etc/hosts` (o en el DNS, en una red real), principal `host/` en el KDC y su propio keytab. Un keytab nunca se copia de un equipo a otro: es la «contraseña» de ese equipo.
+
+### 10.5. Lista de comprobación
 
 | Comprobación | Dónde | Orden | Resultado esperado |
 |---|---|---|---|
@@ -1226,6 +1334,7 @@ listening on enp0s3, link-type EN10MB (Ethernet), snapshot length 262144 bytes
 | Suplantación bloqueada | Cliente | Usuario con UID 10001 sin ticket | `Permiso denegado` |
 | Solo NFSv4 | Servidor | `cat /proc/fs/nfsd/versions` | `-3 +4 +4.1 +4.2` |
 | Cortafuegos | Servidor | `ufw status` | Solo los puertos de la tabla del apartado 9.2 |
+| Segundo equipo | `cliente2` | `klist -k` y `su - a.garcia` desde `usuario` | `host/cliente2.ies.local`; la alumna ve sus ficheros con `sec=krb5p` |
 
 ---
 
@@ -1254,6 +1363,8 @@ Del mismo modo, al dar de **baja** a un usuario hay que eliminar también su pri
 
 > **Importante:** Un usuario que exista en LDAP pero no en Kerberos aparecerá en el cliente (`id s.diaz` funciona), pero **no podrá iniciar sesión**. Y uno que exista en Kerberos pero no en LDAP podrá obtener tickets, pero ningún equipo sabrá cuál es su UID ni su home.
 
+> **Nota:** Dar de alta un **equipo** nuevo es un procedimiento distinto: nombre completo, principal `host/` y keytab propio. Se explica en el [apartado 10.4](#104-movilidad-con-un-segundo-equipo).
+
 ---
 
 ## 12. Problemas frecuentes y diagnóstico
@@ -1264,7 +1375,7 @@ Del mismo modo, al dar de **baja** a un usuario hay que eliminar también su pri
 | `kinit: Clock skew too great` | Los relojes difieren más de 5 minutos | `timedatectl` en ambos equipos; `systemctl restart systemd-timesyncd` |
 | `Server not found in Kerberos database` | El nombre del servicio no coincide con un principal: montaje por IP, línea `127.0.1.1` en `/etc/hosts` o principal mal escrito | `getent hosts ldap.ies.local`, revisar `/etc/hosts` y `kadmin.local -q listprincs` |
 | `mount.nfs4: access denied by server` | Falta el keytab del cliente, `rpc-gssd` no está activo o el montaje no indica `sec=krb5p` | `klist -k`, `systemctl status rpc-gssd`, `journalctl -u rpc-gssd` |
-| `mount.nfs4: Operation not permitted` | El servidor rechaza el ticket o no ofrece Kerberos: exportación aún con `sec=sys`, `gssproxy` parado, KVNO distinto entre keytab y KDC, o el cliente no se llama `cliente.ies.local` | En el cliente, `klist -c /tmp/krb5ccmachine_IES.LOCAL` (si aparece el ticket `nfs/...`, el fallo está en el servidor); en el servidor, `exportfs -v`, `systemctl is-active gssproxy`, `klist -k` |
+| `mount.nfs4: Operation not permitted` | El servidor rechaza el ticket o no ofrece Kerberos: exportación aún con `sec=sys`, `gssproxy` parado, KVNO distinto entre keytab y KDC, o el equipo no se llama como su principal (nombre del instalador, o un clon que conserva el nombre o el keytab de otro equipo) | En el cliente, `klist -c /tmp/krb5ccmachine_IES.LOCAL` (si aparece el ticket `nfs/...`, el fallo está en el servidor); en el servidor, `exportfs -v`, `systemctl is-active gssproxy`, `klist -k` |
 | El usuario entra pero su home da `Permiso denegado` | No tiene ticket (por ejemplo, se usó `su` desde root) o caducó | `klist` como el usuario; `kinit` para obtenerlo de nuevo |
 | Los ficheros aparecen como `nobody` | El `Domain` de `/etc/idmapd.conf` no coincide, o el servidor no conoce al usuario | Comparar `Domain` en ambos equipos; `id usuario` en el servidor |
 | Nadie puede iniciar sesión en el cliente | SSSD no conecta con LDAP (certificado) o con el KDC | `journalctl -u sssd`, ficheros de `/var/log/sssd/`; `ldapsearch -x -ZZ ...` desde el cliente |
@@ -1350,3 +1461,47 @@ Tras la securización:
 - Solo están abiertos los servicios y puertos necesarios.
 
 > **Recuerda:** La secuencia lógica al diseñar estos servicios es la que se ha seguido en la unidad: primero la **identidad** (LDAP), después los **datos** (NFS y perfiles móviles) y, finalmente, la **autenticación fuerte y el cifrado** que protegen ambos (Kerberos y TLS). Cada capa resuelve un problema distinto y las tres se complementan.
+
+---
+
+## 16. Ejercicio 4.2
+
+> **Importante:** El retraso sobre la fecha estimada de entrega supone la anulación de la misma.
+
+Partiendo del escenario de perfiles móviles del [documento 03](./03_perfiles_moviles.md), demuestra sus debilidades y securízalo con Kerberos y TLS. En todo el ejercicio se deben realizar las pertinentes capturas de pantalla que justifiquen cada uno de los pasos.
+
+El ejercicio debe realizarse en un documento que posteriormente debe ser convertido a formato `.pdf`, con el nombre `securizaciontunombretusapellidos.pdf`.
+
+El documento debe constar de los siguientes elementos:
+
+- Portada con el nombre del alumno, asignatura y curso.
+- Índice de contenidos autogenerado.
+- Índice de figuras autogenerado.
+- Contenido propiamente dicho justificado con las capturas de pantalla.
+- Bibliografía y referencias.
+
+Pasos a realizar:
+
+- a) Demuestra las debilidades del escenario: suplanta a `a.garcia` desde el cliente con un usuario local de UID 10001 y captura con `tcpdump` su contraseña durante un inicio de sesión. Explica por qué `root_squash` no lo impide.
+- b) Configura LDAP con TLS: crea la autoridad certificadora y el certificado del servidor, activa StartTLS y LDAPS, exige cifrado para las autenticaciones simples y comprueba que una autenticación sin cifrar se rechaza.
+- c) Instala el KDC, crea el reino `IES.LOCAL` y los principales del servicio NFS, del equipo cliente y de todos los usuarios del directorio.
+- d) Configura el servidor NFS con Kerberos: SSSD con el inicio de sesión bloqueado, exportaciones con `sec=krb5p` y comprobación de `gssproxy`. Justifica por qué el servidor necesita conocer a los usuarios.
+- e) Configura el cliente: keytab del equipo, SSSD con identidades por LDAP con TLS y autenticación con Kerberos, y montajes de los homes con `sec=krb5p`.
+- f) Reduce la superficie de ataque: desactiva NFSv3 y configura el cortafuegos del servidor.
+- g) Verifica la securización: el ataque del apartado a) ya no funciona, la alumna obtiene sus tickets al iniciar sesión y `tcpdump` ya no muestra ni la contraseña ni el contenido de los ficheros.
+- h) Da de alta un segundo equipo (`cliente2.ies.local`) con su propio principal y keytab, y demuestra que la alumna accede a sus ficheros desde ambos.
+
+**Ponderación de la corrección:**
+
+| Apartado | Puntuación |
+|---|---|
+| a) Demostración de las debilidades | 1 punto |
+| b) LDAP con TLS | 1,25 puntos |
+| c) KDC, reino y principales | 1 punto |
+| d) Servidor NFS con Kerberos | 1 punto |
+| e) Cliente con Kerberos y TLS | 1,25 puntos |
+| f) NFSv4 y cortafuegos | 0,5 puntos |
+| g) Verificación de la securización | 1 punto |
+| h) Segundo equipo | 0,5 puntos |
+| Limpieza, orden y claridad | 2,5 puntos |
+| **Total** | **10 puntos** |
