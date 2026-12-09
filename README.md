@@ -9,7 +9,7 @@
   <img alt="Ubuntu Server 26.04" src="https://img.shields.io/badge/Ubuntu%20Server-26.04-E95420?style=for-the-badge&logo=ubuntu&logoColor=white">
   <img alt="Orientado a LPIC-1" src="https://img.shields.io/badge/orientado%20a-LPIC--1-1b6fb5?style=for-the-badge">
   <img alt="79 documentos de apuntes" src="https://img.shields.io/badge/apuntes-79-123a6b?style=for-the-badge">
-  <img alt="31 tareas con solución" src="https://img.shields.io/badge/tareas-31%20con%20soluci%C3%B3n-ff7a59?style=for-the-badge">
+  <img alt="34 tareas con solución" src="https://img.shields.io/badge/tareas-34%20con%20soluci%C3%B3n-ff7a59?style=for-the-badge">
   <a href="LICENSE"><img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-ef9421?style=for-the-badge"></a>
 </p>
 
@@ -22,7 +22,7 @@ El repositorio se organiza en cuatro bloques:
 | [Linux: manejo, comandos y administración](#apuntes-de-linux) | El sistema desde cero: comandos, ficheros, almacenamiento, usuarios, procesos, arranque, redes y seguridad. | 49 apuntes · 26 tareas |
 | [Scripting en Bash](#scripting-en-bash) | Programación de *scripts* para automatizar tareas. | 4 apuntes · 5 boletines · 4 tareas |
 | [Servicios en red](#servicios-en-red) | Los servicios de una red: web, DHCP, DNS, correo, FTP, proxy y acceso remoto. | 9 apuntes · 1 tarea |
-| [Sistemas operativos en red](#sistemas-operativos-en-red) | Gestión centralizada de usuarios y recursos: LDAP, NFS, Kerberos y Samba. | 17 apuntes |
+| [Sistemas operativos en red](#sistemas-operativos-en-red) | Gestión centralizada de usuarios y recursos: LDAP, NFS, Kerberos y Samba. | 17 apuntes · 3 tareas |
 
 > [!TIP]
 > Los apuntes de Linux están numerados en el orden recomendado de estudio. Cada tarea tiene el **enunciado** y la **solución** en documentos separados: conviene intentarla primero y consultar la solución después. Los laboratorios se montan en VirtualBox, así que no hace falta ningún equipo dedicado.
@@ -246,6 +246,14 @@ Linux es conocido por su **seguridad, estabilidad y flexibilidad**, característ
 | 04 | [Seguridad del escenario: Kerberos y TLS](./sistemas_operativos_en_red/04_seguridad_del_escenario_y_kerberos.md) | Debilidades del escenario LDAP + NFS y su securización: Kerberos, NFS con `krb5p`, LDAP con TLS y cortafuegos. |
 | 05 | [Samba](./sistemas_operativos_en_red/05_samba.md) | Compartición de archivos entre Linux y Windows con un servidor Samba independiente. |
 
+### Tareas
+
+| | Tarea | Enunciado | Solución |
+|:-:|---|:-:|:-:|
+| 7.1 | Directorio LDAP y cliente Linux con SSSD | [Ver](./sistemas_operativos_en_red/tareas/tarea7.1/7.1_tarea.md) | [Ver](./sistemas_operativos_en_red/tareas/tarea7.1/7.1_solucion.md) |
+| 7.2 | Servidor de ficheros NFS con Kerberos | [Ver](./sistemas_operativos_en_red/tareas/tarea7.2/7.2_tarea.md) | [Ver](./sistemas_operativos_en_red/tareas/tarea7.2/7.2_solucion.md) |
+| 7.3 | Servidor Samba independiente para clientes Linux y Windows | [Ver](./sistemas_operativos_en_red/tareas/tarea7.3/7.3_tarea.md) | [Ver](./sistemas_operativos_en_red/tareas/tarea7.3/7.3_solucion.md) |
+
 ### Ampliación
 
 | Documento | De qué trata |
@@ -299,6 +307,7 @@ flowchart LR
 
     SO --> SO1["NN_tema.md<br/>LDAP, NFS, Kerberos y Samba"]
     SO --> SO2(["Active-Directory-Samba/<br/>serie sobre Samba AD"])
+    SO --> SO3(["tareas/tareaX.Y/<br/>enunciado y solución"])
 
     IMG --> IMG1["capturas y esquemas"]
     LIB --> LIB1["bibliografía de consulta"]
