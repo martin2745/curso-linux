@@ -596,14 +596,11 @@ root@ldap:~# apt install -y krb5-kdc krb5-admin-server krb5-user
 
 > **Nota:** Es normal que al terminar la instalación aparezca un aviso de que `krb5-kdc` no ha podido arrancar: todavía no existe la base de datos del reino.
 
-2. Se sustituye `/etc/krb5.conf` por una versión mínima:
+2. Se sustituye `/etc/krb5.conf` **entero** por una versión mínima. Se escribe de una vez con `tee`, que reemplaza todo el contenido del fichero:
 
 ```bash
 root@ldap:~# cp -pv /etc/krb5.conf /etc/krb5.conf.orig
-root@ldap:~# nano /etc/krb5.conf
-```
-
-```ini
+root@ldap:~# tee /etc/krb5.conf > /dev/null <<'EOF'
 [libdefaults]
     default_realm = IES.LOCAL
     dns_lookup_realm = false
@@ -618,7 +615,11 @@ root@ldap:~# nano /etc/krb5.conf
 [domain_realm]
     .ies.local = IES.LOCAL
     ies.local = IES.LOCAL
+EOF
+root@ldap:~# cat /etc/krb5.conf
 ```
+
+> **Advertencia:** No basta con añadir este bloque al final del fichero original: quedarían dos secciones `[libdefaults]` y `[realms]`, y Kerberos podría quedarse con los valores antiguos. `cat /etc/krb5.conf` debe mostrar solo estas líneas.
 
 ### 6.2. Creación del reino
 
@@ -635,10 +636,15 @@ You will be prompted for the database Master Password.
 It is important that you NOT FORGET this password.
 Enter KDC database master key:
 Re-enter KDC database master key to verify:
+root@ldap:~# systemctl restart krb5-kdc krb5-admin-server
 root@ldap:~# systemctl is-active krb5-kdc krb5-admin-server
 active
 active
 ```
+
+> **Advertencia:** Se deben respaldar en otro equipo la base de datos (`kdb5_util dump /root/kdc.dump`) y el fichero `/etc/krb5kdc/stash`. Si se pierden la contraseña maestra y el `stash`, la base de datos queda inservible y habría que crear el reino y todos los principales de nuevo.
+
+> **Nota:** Si `kinit` responde `Cannot contact any KDC for realm 'IES.LOCAL'`, la petición no llega al KDC. Las causas habituales y cómo comprobarlas con `KRB5_TRACE` se explican en el [apartado 9.12 de los apuntes de NFS](./02_NFS.md#912-fase-2-principales-y-keytab-del-servidor).
 
 ### 6.3. Principales y keytab del servidor
 
@@ -820,7 +826,7 @@ drwx------ 2 m.fernandez alumnos 4096 ago 19 18:04 m.fernandez
 Domain = ies.local
 ```
 
-2. Se añade `sec=krb5p` a las exportaciones del [documento 03](./03_perfiles_moviles.md) en `/etc/exports`:
+2. Se añade `sec=krb5p` a las exportaciones del [documento 03](./03_perfiles_moviles.md) en `/etc/exports`. Se modifican las líneas existentes, sin añadir otras nuevas para los mismos directorios:
 
 ```text
 # Perfiles móviles - homes de los alumnos
@@ -830,19 +836,29 @@ Domain = ies.local
 /home/profesores    192.168.100.0/24(rw,sync,no_subtree_check,root_squash,sec=krb5p)
 ```
 
-3. Se reinicia el servidor NFS, que activa automáticamente sus servicios Kerberos al existir `/etc/krb5.keytab`, y se comprueba:
+3. Se aplican las exportaciones, se reinicia el servidor NFS y se comprueba que la opción activa es `sec=krb5p`:
 
 ```bash
+root@ldap:~# exportfs -ra
 root@ldap:~# systemctl restart nfs-server
 root@ldap:~# exportfs -v
 /home/alumnos   192.168.100.0/24(sync,wdelay,hide,no_subtree_check,sec=krb5p,rw,secure,root_squash,no_all_squash)
 /home/profesores
                 192.168.100.0/24(sync,wdelay,hide,no_subtree_check,sec=krb5p,rw,secure,root_squash,no_all_squash)
-root@ldap:~# systemctl is-active rpc-svcgssd
-active
 ```
 
-> **Nota:** En las versiones más recientes de NFS, `rpc.svcgssd` se sustituye por **`gssproxy`**. Si el servicio `rpc-svcgssd` no existe, se instala `gssproxy` (`apt install -y gssproxy`), que viene preconfigurado para el servidor NFS, y se reinicia el servidor.
+> **Importante:** Si `exportfs -v` sigue mostrando `sec=sys`, el cambio no se ha aplicado y los clientes recibirán `Operation not permitted` al montar con `sec=krb5p`.
+
+4. Se comprueba que **`gssproxy`**, el demonio que verifica los tickets de los clientes con la clave `nfs/ldap.ies.local` del keytab, está en marcha y que el kernel lo usa. En Ubuntu Server viene instalado y preconfigurado para NFS (`/etc/gssproxy/24-nfs-server.conf`):
+
+```bash
+root@ldap:~# systemctl is-active gssproxy
+active
+root@ldap:~# cat /proc/net/rpc/use-gss-proxy
+1
+```
+
+> **Nota:** `systemctl status rpc-svcgssd` mostrará `inactive (dead)` con el aviso `ConditionPathExists=|!/run/gssproxy.pid was not met`. Es correcto: el demonio clásico `rpc.svcgssd` solo arranca cuando `gssproxy` no está funcionando. La explicación completa está en el [apartado 9.13 de los apuntes de NFS](./02_NFS.md#913-fase-2-exportación-con-seckrb5p).
 
 > **Recuerda:** Los niveles `krb5`, `krb5i` y `krb5p` se explican en el [apartado 8.5 de los apuntes de NFS](./02_NFS.md#85-kerberos-aplicado-a-nfs). Se elige `krb5p` porque, además de autenticar, cifra el contenido de los ficheros en la red.
 
@@ -860,12 +876,31 @@ active
 root@cliente:~# apt install -y krb5-user sssd-krb5
 ```
 
-2. Se deja `/etc/krb5.conf` **exactamente igual** que en el servidor ([apartado 6.1](#61-instalación-y-etckrb5conf)):
+2. Se deja `/etc/krb5.conf` **exactamente igual** que en el servidor ([apartado 6.1](#61-instalación-y-etckrb5conf)), con la misma orden `tee`:
 
 ```bash
 root@cliente:~# cp -pv /etc/krb5.conf /etc/krb5.conf.orig
-root@cliente:~# nano /etc/krb5.conf
+root@cliente:~# tee /etc/krb5.conf > /dev/null <<'EOF'
+[libdefaults]
+    default_realm = IES.LOCAL
+    dns_lookup_realm = false
+    dns_lookup_kdc = false
+
+[realms]
+    IES.LOCAL = {
+        kdc = ldap.ies.local
+        admin_server = ldap.ies.local
+    }
+
+[domain_realm]
+    .ies.local = IES.LOCAL
+    ies.local = IES.LOCAL
+EOF
+root@cliente:~# hostname -f
+cliente.ies.local
 ```
+
+> **Importante:** `hostname -f` debe devolver `cliente.ies.local` ([apartado 4.2](#42-nombres-de-equipo-y-etchosts)). `rpc.gssd` busca en el keytab la clave `host/<nombre completo del equipo>`: si el equipo conserva el nombre del instalador (por ejemplo `debian`), no la encuentra y el montaje falla con `Operation not permitted`.
 
 3. Se fija el mismo dominio en `/etc/idmapd.conf`:
 
@@ -1225,9 +1260,11 @@ Del mismo modo, al dar de **baja** a un usuario hay que eliminar también su pri
 
 | Síntoma | Causa habitual | Comprobación y solución |
 |---|---|---|
+| `kinit: Cannot contact any KDC for realm 'IES.LOCAL'` | La petición no llega al KDC: `krb5.conf` con secciones duplicadas, el servidor no tiene realmente la IP `.10`, otra máquina con la misma IP o puerto 88 cerrado | `KRB5_TRACE=/dev/stdout kinit ...` (no aparece `Received answer`); `cat /etc/krb5.conf`, `ip -c a` en el servidor, `ufw status` |
 | `kinit: Clock skew too great` | Los relojes difieren más de 5 minutos | `timedatectl` en ambos equipos; `systemctl restart systemd-timesyncd` |
 | `Server not found in Kerberos database` | El nombre del servicio no coincide con un principal: montaje por IP, línea `127.0.1.1` en `/etc/hosts` o principal mal escrito | `getent hosts ldap.ies.local`, revisar `/etc/hosts` y `kadmin.local -q listprincs` |
 | `mount.nfs4: access denied by server` | Falta el keytab del cliente, `rpc-gssd` no está activo o el montaje no indica `sec=krb5p` | `klist -k`, `systemctl status rpc-gssd`, `journalctl -u rpc-gssd` |
+| `mount.nfs4: Operation not permitted` | El servidor rechaza el ticket o no ofrece Kerberos: exportación aún con `sec=sys`, `gssproxy` parado, KVNO distinto entre keytab y KDC, o el cliente no se llama `cliente.ies.local` | En el cliente, `klist -c /tmp/krb5ccmachine_IES.LOCAL` (si aparece el ticket `nfs/...`, el fallo está en el servidor); en el servidor, `exportfs -v`, `systemctl is-active gssproxy`, `klist -k` |
 | El usuario entra pero su home da `Permiso denegado` | No tiene ticket (por ejemplo, se usó `su` desde root) o caducó | `klist` como el usuario; `kinit` para obtenerlo de nuevo |
 | Los ficheros aparecen como `nobody` | El `Domain` de `/etc/idmapd.conf` no coincide, o el servidor no conoce al usuario | Comparar `Domain` en ambos equipos; `id usuario` en el servidor |
 | Nadie puede iniciar sesión en el cliente | SSSD no conecta con LDAP (certificado) o con el KDC | `journalctl -u sssd`, ficheros de `/var/log/sssd/`; `ldapsearch -x -ZZ ...` desde el cliente |

@@ -287,7 +287,7 @@ Un servidor NFS no es un único programa, sino un conjunto de piezas. Unas viven
 | `lockd` | Kernel | NLM (*Network Lock Manager*): bloqueos de ficheros. | Solo v3 (en v4 los bloqueos están integrados) |
 | `rpc.idmapd` / `nfsidmap` | Servidor / cliente | Traducen entre UID/GID numéricos y nombres `usuario@dominio`. | Solo v4 |
 | `rpc.gssd` | Cliente | Obtiene los tickets Kerberos de los usuarios para hablar con el servidor. | Con `sec=krb5*` |
-| `rpc.svcgssd` / `gssproxy` | Servidor | Verifican los tickets Kerberos que presentan los clientes usando el keytab del servidor. | Con `sec=krb5*` |
+| `gssproxy` (antes `rpc.svcgssd`) | Servidor | Verifica los tickets Kerberos que presentan los clientes usando el keytab del servidor. `rpc.svcgssd` es el demonio clásico; en las distribuciones actuales lo sustituye `gssproxy`. | Con `sec=krb5*` |
 
 ### 3.2. Instalación y servicios
 
@@ -382,6 +382,24 @@ Las líneas que empiezan por `#` son comentarios y una línea larga puede partir
 | `sec=` | Método de seguridad: `sys` (por defecto), `krb5`, `krb5i` o `krb5p`. Ver [apartado 8.5](#85-kerberos-aplicado-a-nfs). |
 
 > **Advertencia:** Las parejas de opciones son excluyentes entre sí (`ro`/`rw`, `sync`/`async`, `root_squash`/`no_root_squash`, `secure`/`insecure`, `subtree_check`/`no_subtree_check`). Las opciones se escriben separadas por comas y **sin espacios**.
+
+**`subtree_check` y `no_subtree_check` en detalle**
+
+NFS no trabaja con rutas. La primera vez que el cliente busca un fichero por su nombre, el servidor le devuelve un identificador llamado ***file handle***, y a partir de ahí el cliente pide todo con ese identificador. El *file handle* indica, básicamente, **en qué disco está el fichero y su número de inodo**, pero no contiene la ruta.
+
+Cuando se exporta una **subcarpeta** de un disco (por ejemplo `/srv/nfs/documentos`, en el mismo disco que `/etc` o `/home`), un cliente malintencionado con root y herramientas especiales podría fabricar a mano un *file handle* con el inodo de un fichero **de fuera** de la carpeta compartida, pero del mismo disco:
+
+| Opción | Qué hace el servidor en cada petición | Inconvenientes |
+|---|---|---|
+| `subtree_check` | Comprueba que el fichero está **dentro** del directorio exportado, reconstruyendo su ruta hasta la raíz | Lenta, y provoca errores `Stale file handle` cuando se renombra o mueve un fichero que otro usuario tiene abierto |
+| `no_subtree_check` | No hace esa comprobación | La protección contra identificadores fabricados recae en otras medidas |
+
+Por eso **se recomienda `no_subtree_check`**, que además es el valor por defecto: `subtree_check` da más problemas de los que resuelve. La protección se consigue mejor de otra forma:
+
+- **Exportando un disco o partición completa** dedicada a los datos compartidos (por ejemplo, un disco montado en `/srv/nfs`). Así un identificador fabricado solo puede apuntar a ficheros de ese disco, que ya está todo compartido.
+- Con los **permisos de Linux** y **`root_squash`**, que se siguen aplicando a cualquier fichero. Con `sec=sys` no son una barrera completa, porque el atacante puede hacerse pasar por otro UID; con **Kerberos** sí lo son.
+
+> **Nota:** Un usuario normal no puede salir de la carpeta compartida navegando: `cd /mnt/documentos/..` lleva al `/mnt` **del propio cliente**, no al servidor. El riesgo descrito solo existe para quien fabrique peticiones NFS a mano.
 
 ### 4.4. Squashing: qué identidad recibe cada usuario
 
@@ -742,7 +760,7 @@ flowchart LR
     subgraph SRV["servidor.empresa.local"]
         KDC["KDC<br>krb5-kdc / krb5-admin-server<br>Base de datos de principales"]
         NFSD["nfsd<br>exportación sec=krb5p"]
-        SVC["rpc.svcgssd / gssproxy"]
+        SVC["gssproxy<br>(antes rpc.svcgssd)"]
         KT1[("/etc/krb5.keytab<br>nfs/servidor.empresa.local")]
         NFSD --- SVC
         SVC --- KT1
@@ -763,7 +781,7 @@ flowchart LR
 
 - En el **cliente**, cuando un usuario accede al montaje, el kernel pide a **`rpc.gssd`** las credenciales de ese usuario. `rpc.gssd` busca su TGT en la caché (`/tmp/krb5cc_UID`) y con él obtiene un ticket de servicio para `nfs/servidor.empresa.local`. Si el usuario no tiene ticket, se le deniega el acceso.
 - El **propio equipo cliente** también necesita una identidad Kerberos (`host/cliente.empresa.local`, guardada en su keytab) para las operaciones que hace root, como el montaje al arrancar desde `/etc/fstab`.
-- En el **servidor**, `rpc.svcgssd` (o `gssproxy`, que lo sustituye en las versiones más recientes) descifra los tickets con la clave guardada en el keytab (`nfs/servidor.empresa.local`) y traduce el principal `pepe@EMPRESA.LOCAL` al usuario local `pepe` del servidor, **con su UID y sus grupos del servidor**.
+- En el **servidor**, `gssproxy` (en sistemas antiguos, `rpc.svcgssd`) descifra los tickets con la clave guardada en el keytab (`nfs/servidor.empresa.local`) y traduce el principal `pepe@EMPRESA.LOCAL` al usuario local `pepe` del servidor, **con su UID y sus grupos del servidor**.
 
 NFS admite tres niveles de seguridad con Kerberos, que se indican con la opción `sec=` tanto en la exportación como en el montaje:
 
@@ -898,6 +916,7 @@ ff02::1 ip6-allnodes
 ff02::2 ip6-allrouters
 usuario@cliente:~$ hostname -f
 cliente.empresa.local
+
 usuario@cliente:~$ ping -c 2 servidor.empresa.local
 PING servidor.empresa.local (192.168.100.10) 56(84) bytes of data.
 64 bytes from servidor.empresa.local (192.168.100.10): icmp_seq=1 ttl=64 time=0.412 ms
@@ -974,6 +993,14 @@ usuario@servidor:~$ sudo useradd -m -s /bin/bash -g alumnos ana
 usuario@servidor:~$ sudo useradd -m -s /bin/bash -g profesores martin
 ```
 
+| Parámetro | Significado |
+|---|---|
+| `-m` | Crea el directorio personal (`/home/pepe`) y copia en él la plantilla de `/etc/skel` (`.bashrc`, `.profile`…). En Debian y Ubuntu, `useradd` **no** lo crea si no se indica |
+| `-s /bin/bash` | Shell del usuario. Sin él se asigna `/bin/sh`, más limitada |
+| `-g alumnos` | Grupo principal. Sin él se crearía un grupo propio con el nombre del usuario |
+
+> **Nota:** El parámetro contrario a `-m` es `-M` (mayúscula): no crear el directorio personal. Se usará en el [apartado 9.10](#910-problema-3-cualquiera-puede-hacerse-pasar-por-otro) para un usuario que solo existe para suplantar un UID.
+
 2. Se comprueban los identificadores asignados:
 
 ```bash
@@ -982,6 +1009,8 @@ uid=1001(pepe) gid=1001(alumnos) grupos=1001(alumnos)
 uid=1002(ana) gid=1001(alumnos) grupos=1001(alumnos)
 uid=1003(martin) gid=1002(profesores) grupos=1002(profesores)
 ```
+
+> **Recuerda:** Si no se indica el número con `-u` o `-g`, Linux asigna a cada usuario o grupo nuevo **el siguiente número libre** a partir del valor `UID_MIN` / `GID_MIN` de `/etc/login.defs` (1000). Como el instalador ya creó a `usuario` con el 1000, el primer grupo recibe el 1001, el segundo el 1002, y lo mismo con los usuarios. **El número depende solo del orden de creación**, no del nombre.
 
 > **Nota:** En el servidor no hace falta asignar contraseña a los usuarios: nadie va a iniciar sesión en él con esas cuentas. Solo se necesitan para que los ficheros tengan propietario y para que el servidor sepa a qué grupos pertenece cada uno.
 
@@ -1014,7 +1043,18 @@ drwxrws--- 2 root profesores 4096 dic  7 10:10 profesores
 
 ```bash
 usuario@servidor:~$ sudo -u pepe sh -c 'echo "Apuntes de redes de pepe" > /srv/nfs/documentos/alumnos/apuntes_pepe.txt'
+
 usuario@servidor:~$ sudo -u martin sh -c 'echo "Examen de redes: soluciones" > /srv/nfs/documentos/profesores/examen.txt'
+
+usuario@servidor:~$ sudo ls -l /srv/nfs/documentos/*
+/srv/nfs/documentos/alumnos:
+total 4
+-rw-r--r-- 1 pepe alumnos 25 dic  7 10:12 apuntes_pepe.txt
+
+/srv/nfs/documentos/profesores:
+total 4
+-rw-r--r-- 1 martin profesores 28 dic  7 10:12 examen.txt
+
 usuario@servidor:~$ sudo ls -ln /srv/nfs/documentos/*
 /srv/nfs/documentos/alumnos:
 total 4
@@ -1037,10 +1077,22 @@ total 4
 usuario@servidor:~$ sudo nano /etc/exports
 ```
 
-```text
+```bash
 # Documentos de la empresa
 /srv/nfs/documentos   192.168.100.0/24(rw,sync,no_subtree_check)
 ```
+
+La línea dice **qué** se comparte, **con quién** y **cómo**. La primera línea, que empieza por `#`, es un comentario:
+
+| Parte | Significado |
+|---|---|
+| `/srv/nfs/documentos` | **Qué**: el directorio del servidor que se comparte, con todo su contenido. Es la ruta que indicará el cliente al montar |
+| `192.168.100.0/24` | **Con quién**: cualquier equipo de la red `192.168.100.0/24` puede montarlo. Entre la red y el paréntesis **no puede haber espacios** |
+| `rw` | Lectura y escritura. Sin ella se aplicaría `ro`, solo lectura |
+| `sync` | El servidor no confirma una escritura al cliente hasta que está realmente en su disco. Si el servidor se apaga de golpe, no se pierde nada que el cliente crea guardado |
+| `no_subtree_check` | No comprobar en cada petición que el fichero sigue dentro de la carpeta compartida. Es la opción recomendada (se explica en el [apartado 4.3](#43-opciones-de-exportación)) |
+
+> **Importante:** `rw` es un permiso **del recurso compartido**, no de las personas. Los permisos de Linux de cada carpeta se siguen aplicando: aunque la exportación sea `rw`, pepe no podrá escribir en `profesores`, porque su grupo no tiene permiso en esa carpeta. Para escribir hacen falta las dos cosas.
 
 2. Se aplica y se comprueba qué opciones están realmente activas:
 
@@ -1052,6 +1104,15 @@ usuario@servidor:~$ sudo exportfs -v
 ```
 
 Observa que, sin haberlas escrito, se aplican `sec=sys` (el servidor se fía del UID que declara el cliente) y `root_squash` (el root del cliente será `nobody`). Ambas serán protagonistas de los problemas que siguen.
+
+| Opción por defecto | Qué hace |
+|---|---|
+| `sec=sys` | En cada petición, el cliente envía el UID, el GID y hasta 16 grupos secundarios del usuario, y el servidor **se los cree** sin pedir ninguna prueba. No hay contraseña, ni firma, ni cifrado ([apartado 7.1](#71-auth_sys-el-servidor-se-fía-del-cliente)) |
+| `root_squash` | Las peticiones de root (UID 0) del cliente llegan al servidor como `nobody` ([apartado 4.4](#44-squashing-qué-identidad-recibe-cada-usuario)) |
+| `wdelay` | Agrupa escrituras que llegan muy seguidas para hacer menos accesos a disco |
+| `hide` | No muestra a los clientes otros discos montados dentro del directorio exportado |
+| `secure` | Solo acepta conexiones desde puertos del cliente menores de 1024, que solo puede abrir root |
+| `no_all_squash` | Los usuarios normales conservan su UID; solo se «aplasta» a root |
 
 ### 9.6. Fase 1: montaje en el cliente
 
@@ -1142,6 +1203,8 @@ Comparando con el servidor:
 | `martin` | UID 1003 | UID **1001** |
 | `alumnos` | GID 1001 | GID **1002** |
 | `profesores` | GID 1002 | GID **1001** |
+
+> **Nota:** No es casualidad. Como se vio en el [apartado 9.4](#94-fase-1-grupos-usuarios-y-carpetas), cada máquina asigna los números por **orden de creación**: el primer usuario que se crea recibe el 1001, el segundo el 1002, etc. Al crearlos al revés, `martin` y `pepe` intercambian sus números, y `ana`, que va en medio en los dos casos, coincide por pura suerte. Es exactamente lo que ocurre en una red real cuando cada equipo se administra por separado.
 
 2. Se observa la carpeta compartida desde el cliente:
 
@@ -1238,6 +1301,9 @@ pepe@cliente:~$ ls -l /mnt/documentos/alumnos
 total 4
 -rw-r--r-- 1 pepe alumnos 25 dic  7 10:12 apuntes_pepe.txt
 pepe@cliente:~$ echo "Tema 2: NFS" >> /mnt/documentos/alumnos/apuntes_pepe.txt
+pepe@cliente:~$ cat /mnt/documentos/alumnos/apuntes_pepe.txt
+Apuntes de redes de pepe
+Tema 2: NFS
 pepe@cliente:~$ ls /mnt/documentos/profesores
 ls: no se puede abrir el directorio '/mnt/documentos/profesores': Permiso denegado
 pepe@cliente:~$ exit
@@ -1304,14 +1370,16 @@ Durante la instalación, el asistente de configuración hace tres preguntas:
 
 > **Nota:** Es normal que al terminar la instalación aparezca un aviso de que `krb5-kdc` no ha podido arrancar: todavía no existe la base de datos del reino. Se crea en el paso 3.
 
-2. Se revisa `/etc/krb5.conf`, el fichero de configuración del cliente Kerberos. El que genera el asistente contiene muchos reinos de ejemplo que no se necesitan, así que se sustituye por esta versión mínima:
+2. Se revisa `/etc/krb5.conf`, el fichero de configuración del cliente Kerberos. El que genera el asistente contiene muchos reinos de ejemplo que no se necesitan, así que **se sustituye entero** por esta versión mínima. Primero se guarda una copia del original:
 
 ```bash
 usuario@servidor:~$ sudo cp -pv /etc/krb5.conf /etc/krb5.conf.orig
-usuario@servidor:~$ sudo nano /etc/krb5.conf
 ```
 
-```ini
+Y se escribe el fichero nuevo de una vez con `tee`, que reemplaza todo su contenido por el texto que hay entre `<<'EOF'` y `EOF`:
+
+```bash
+usuario@servidor:~$ sudo tee /etc/krb5.conf > /dev/null <<'EOF'
 [libdefaults]
     default_realm = EMPRESA.LOCAL
     dns_lookup_realm = false
@@ -1326,7 +1394,11 @@ usuario@servidor:~$ sudo nano /etc/krb5.conf
 [domain_realm]
     .empresa.local = EMPRESA.LOCAL
     empresa.local = EMPRESA.LOCAL
+EOF
+usuario@servidor:~$ cat /etc/krb5.conf
 ```
+
+> **Advertencia:** No basta con **añadir** este bloque al final del fichero original con `nano`. El original ya tiene sus propias secciones `[libdefaults]` y `[realms]`, y al quedar dos de cada, Kerberos puede quedarse con los valores antiguos. `cat /etc/krb5.conf` debe mostrar **solo** las líneas de arriba.
 
 | Sección | Función |
 |---|---|
@@ -1354,15 +1426,22 @@ Enter KDC database master key:
 Re-enter KDC database master key to verify:
 ```
 
-4. Se comprueba que el KDC (`krb5kdc`, puerto 88) y el servidor de administración (`kadmind`, puerto 749) están en marcha:
+4. Se arrancan (o reinician) el KDC (`krb5kdc`, puerto 88) y el servidor de administración (`kadmind`, puerto 749), para que lean la base de datos recién creada y el `krb5.conf` nuevo, y se comprueba que están en marcha y escuchando:
 
 ```bash
+usuario@servidor:~$ sudo systemctl restart krb5-kdc krb5-admin-server
 usuario@servidor:~$ systemctl is-active krb5-kdc krb5-admin-server
 active
 active
+usuario@servidor:~$ sudo ss -tulnp | grep -E ':(88|749)\s'
+udp   UNCONN 0      0            0.0.0.0:88         0.0.0.0:*    users:(("krb5kdc",pid=2210,fd=13))
+tcp   LISTEN 0      5            0.0.0.0:88         0.0.0.0:*    users:(("krb5kdc",pid=2210,fd=15))
+tcp   LISTEN 0      5            0.0.0.0:749        0.0.0.0:*    users:(("kadmind",pid=2214,fd=11))
 ```
 
 > **Advertencia:** La contraseña maestra **no** es la contraseña de ningún usuario. Si se pierde junto con el fichero `/etc/krb5kdc/stash`, la base de datos de Kerberos queda inservible y habría que crear el reino de nuevo.
+
+> **Nota:** En un entorno real, la base de datos del KDC se respalda junto con el fichero `stash` y se guardan **en otro equipo**. La copia de la base de datos se hace con `sudo kdb5_util dump /root/kdc.dump` y se restaura con `sudo kdb5_util load /root/kdc.dump`. El volcado sigue cifrado con la clave maestra, así que sin el `stash` (o la contraseña maestra) no sirve de nada. Reinstalar el paquete con `dpkg-reconfigure` **no** recupera nada: solo vuelve a preguntar el reino y los servidores, no reconstruye claves perdidas.
 
 ### 9.12. Fase 2: principales y keytab del servidor
 
@@ -1449,7 +1528,7 @@ Aparecen dos entradas porque se guarda la clave con dos algoritmos de cifrado di
 usuario@servidor:~$ sudo nano /etc/krb5kdc/kadm5.acl
 ```
 
-```text
+```bash
 */admin@EMPRESA.LOCAL    *
 ```
 
@@ -1478,6 +1557,32 @@ El KDC funciona: `pepe` ha obtenido su **TGT** (`krbtgt/EMPRESA.LOCAL`), válido
 
 > **Nota:** El ticket se guarda en la caché del usuario del sistema que ejecuta `kinit` (`usuario`, UID 1000, de ahí `krb5cc_1000`), aunque el principal sea `pepe`. La identidad de Kerberos es independiente de la cuenta local.
 
+**Si `kinit` se queda esperando y termina con `Cannot contact any KDC for realm 'EMPRESA.LOCAL'`**
+
+La traza de Kerberos muestra a qué dirección envía `kinit` la petición y si recibe respuesta:
+
+```bash
+usuario@servidor:~$ KRB5_TRACE=/dev/stdout kinit pepe
+...
+[2731] 1765281432.118: Sending initial UDP request to dgram 192.168.100.10:88
+[2731] 1765281433.120: Initiating TCP connection to stream 192.168.100.10:88
+[2731] 1765281434.122: Sending retry UDP request to dgram 192.168.100.10:88
+...
+kinit: Cannot contact any KDC for realm 'EMPRESA.LOCAL' while getting initial credentials
+```
+
+Si después de `Sending initial UDP request` nunca aparece `Received answer`, la petición no llega al KDC. Se comprueba en otra sesión con `sudo journalctl -u krb5-kdc -f`: si no aparece ninguna línea `AS_REQ` al lanzar `kinit`, el KDC no ha recibido nada. Las causas habituales, por orden:
+
+| Comprobación | Orden | Qué debe salir |
+|---|---|---|
+| `krb5.conf` correcto y sin secciones duplicadas | `cat /etc/krb5.conf` | Solo las líneas del paso 2 del [apartado 9.11](#911-fase-2-instalación-del-kdc-en-el-servidor) |
+| El nombre del KDC apunta a la IP correcta | `getent hosts servidor.empresa.local` | `192.168.100.10` |
+| El servidor **tiene de verdad** esa IP | `ip -c a` | `inet 192.168.100.10/24` en la interfaz de red. Si sale otra (por ejemplo una `dynamic` del DHCP), falta configurar la IP fija con Netplan |
+| No hay otra máquina con la misma IP | Apagar las demás máquinas virtuales de la red | Sobre todo las del escenario LDAP, que usan las mismas IP (ver el [apartado 9.1](#91-escenario)) |
+| Ningún cortafuegos bloquea el puerto 88 | `sudo ufw status` | `inactive`, o bien abrir el puerto con `sudo ufw allow 88` |
+
+> **Nota:** En la traza puede aparecer `Error loading plugin module pkinit`. No es un problema: PKINIT es una extensión para autenticarse con certificados que no se usa en esta práctica, y el aviso sale siempre que no está instalado el paquete `krb5-pkinit`.
+
 ### 9.13. Fase 2: exportación con sec=krb5p
 
 **SERVIDOR**
@@ -1493,25 +1598,55 @@ usuario@servidor:~$ sudo nano /etc/idmapd.conf
 Domain = empresa.local
 ```
 
-2. Se modifica la exportación en `/etc/exports` para exigir Kerberos con cifrado:
+2. Se modifica la exportación en `/etc/exports` para exigir Kerberos con cifrado. La línea de la fase 1 **se cambia**, no se añade otra debajo: para cada directorio debe quedar una sola línea:
 
-```text
+```bash
+usuario@servidor:~$ sudo nano /etc/exports
+```
+
+```bash
 # Documentos de la empresa
 /srv/nfs/documentos   192.168.100.0/24(rw,sync,no_subtree_check,sec=krb5p)
 ```
 
-3. Se reinicia el servidor NFS para que arranquen los servicios de Kerberos (en Debian y Ubuntu se activan automáticamente cuando existe `/etc/krb5.keytab`) y se comprueba la exportación:
+3. Se aplica la exportación, se reinicia el servidor NFS y se comprueba que la opción activa es ahora `sec=krb5p`:
 
 ```bash
+usuario@servidor:~$ sudo exportfs -ra
 usuario@servidor:~$ sudo systemctl restart nfs-server
 usuario@servidor:~$ sudo exportfs -v
 /srv/nfs/documentos
 		192.168.100.0/24(sync,wdelay,hide,no_subtree_check,sec=krb5p,rw,secure,root_squash,no_all_squash)
-usuario@servidor:~$ systemctl is-active rpc-svcgssd
-active
 ```
 
-> **Nota:** En las versiones más recientes de NFS, `rpc.svcgssd` se sustituye por **`gssproxy`**. Si el servicio `rpc-svcgssd` no existe en el sistema, basta con instalar `gssproxy` (`sudo apt install -y gssproxy`), que ya viene preconfigurado para el servidor NFS y usa el keytab `/etc/krb5.keytab`, y reiniciar el servidor (`sudo reboot`): el kernel elige el mecanismo la primera vez que recibe una petición Kerberos y no lo cambia hasta el siguiente arranque.
+> **Importante:** Si `exportfs -v` sigue mostrando `sec=sys`, el cambio no se ha aplicado (o hay otra línea para el mismo directorio en `/etc/exports` o en `/etc/exports.d/`). El cliente pedirá `krb5p`, el servidor solo ofrecerá `sys` y el montaje fallará con `Operation not permitted`, aunque todo lo de Kerberos esté perfecto.
+
+4. Se comprueba la pieza del servidor que **verifica los tickets** que presentan los clientes. Lo hace el demonio **`gssproxy`**: recibe del kernel cada ticket y lo descifra con la clave `nfs/servidor.empresa.local` del keytab. En Ubuntu Server ya viene instalado y configurado para el servidor NFS:
+
+```bash
+usuario@servidor:~$ systemctl is-active gssproxy
+active
+usuario@servidor:~$ cat /proc/net/rpc/use-gss-proxy
+1
+usuario@servidor:~$ cat /etc/gssproxy/24-nfs-server.conf
+[service/nfs-server]
+  mechs = krb5
+  socket = /run/gssproxy.sock
+  cred_store = keytab:/etc/krb5.keytab
+  trusted = yes
+  kernel_nfsd = yes
+  euid = 0
+```
+
+| Comprobación | Significado |
+|---|---|
+| `gssproxy` → `active` | El demonio está en marcha |
+| `use-gss-proxy` → `1` | El kernel le delega la verificación de los tickets |
+| `24-nfs-server.conf` | Le indica que atienda al servidor NFS (`kernel_nfsd = yes`) usando el keytab `/etc/krb5.keytab` |
+
+> **Nota:** El demonio clásico para esta tarea es `rpc.svcgssd`, y el servicio `rpc-svcgssd` sigue existiendo, pero `systemctl status rpc-svcgssd` mostrará `inactive (dead)` con el aviso `ConditionPathExists=|!/run/gssproxy.pid was not met`. **Es correcto**: solo arranca si `gssproxy` no está funcionando, porque los dos hacen lo mismo. Si en otra distribución no estuviera `gssproxy`, se instala (`sudo apt install -y gssproxy`) y se **reinicia el servidor**: el kernel elige el mecanismo con la primera petición Kerberos que recibe y no lo cambia hasta el siguiente arranque.
+
+> **Recuerda:** Si se regenera la clave del servicio (otro `ktadd`), la versión (KVNO) del keytab debe coincidir con la del KDC. Se compara con `sudo kadmin.local -q "getprinc nfs/servidor.empresa.local" | grep vno` y `sudo klist -k`. Si no coinciden, el servidor no puede descifrar los tickets.
 
 ### 9.14. Fase 2: configuración Kerberos del cliente
 
@@ -1529,21 +1664,61 @@ usuario@cliente:~$ sudo umount /mnt/documentos
 usuario@cliente:~$ sudo apt install -y krb5-user
 ```
 
-3. Se deja `/etc/krb5.conf` **exactamente igual** que en el servidor ([apartado 9.11](#911-fase-2-instalación-del-kdc-en-el-servidor), paso 2):
+3. Se deja `/etc/krb5.conf` **exactamente igual** que en el servidor ([apartado 9.11](#911-fase-2-instalación-del-kdc-en-el-servidor), paso 2), sustituyéndolo entero:
 
 ```bash
 usuario@cliente:~$ sudo cp -pv /etc/krb5.conf /etc/krb5.conf.orig
-usuario@cliente:~$ sudo nano /etc/krb5.conf
+usuario@cliente:~$ sudo tee /etc/krb5.conf > /dev/null <<'EOF'
+[libdefaults]
+    default_realm = EMPRESA.LOCAL
+    dns_lookup_realm = false
+    dns_lookup_kdc = false
+
+[realms]
+    EMPRESA.LOCAL = {
+        kdc = servidor.empresa.local
+        admin_server = servidor.empresa.local
+    }
+
+[domain_realm]
+    .empresa.local = EMPRESA.LOCAL
+    empresa.local = EMPRESA.LOCAL
+EOF
+```
+
+Se comprueba que el cliente llega al KDC pidiendo un ticket de prueba:
+
+```bash
+usuario@cliente:~$ kinit pepe
+Password for pepe@EMPRESA.LOCAL:
+usuario@cliente:~$ klist
+...
+Default principal: pepe@EMPRESA.LOCAL
+...  krbtgt/EMPRESA.LOCAL@EMPRESA.LOCAL
+usuario@cliente:~$ kdestroy
 ```
 
 4. Se fija el mismo dominio en `/etc/idmapd.conf`:
+
+```bash
+usuario@cliente:~$ sudo nano /etc/idmapd.conf
+```
 
 ```ini
 [General]
 Domain = empresa.local
 ```
 
-5. Se descarga la clave del equipo cliente a su keytab. Para ello se usa `kadmin` (el cliente remoto de administración, sin `.local`) autenticándose como `admin/admin`; el comando `ktadd` guarda la clave en el `/etc/krb5.keytab` **del equipo donde se ejecuta**, de modo que la clave nunca hay que copiarla a mano:
+5. Se comprueba que el equipo se llama `cliente` y que su nombre completo es `cliente.empresa.local`. Es imprescindible para el paso siguiente: `rpc.gssd` busca en el keytab la clave `host/<nombre completo del equipo>`, y si el equipo conserva el nombre que puso el instalador (por ejemplo `debian`), buscará `host/debian…`, no la encontrará y el montaje fallará:
+
+```bash
+usuario@cliente:~$ hostname -f
+cliente.empresa.local
+```
+
+Si sale otro nombre, se repite el [apartado 9.2](#92-preparación-de-los-equipos) (`hostnamectl set-hostname cliente` y `/etc/hosts` sin la línea `127.0.1.1`) y se cierra la sesión para que el prompt lo refleje.
+
+6. Se descarga la clave del equipo cliente a su keytab. Para ello se usa `kadmin` (el cliente remoto de administración, sin `.local`) autenticándose como `admin/admin`; el comando `ktadd` guarda la clave en el `/etc/krb5.keytab` **del equipo donde se ejecuta**, de modo que la clave nunca hay que copiarla a mano:
 
 ```bash
 usuario@cliente:~$ sudo kadmin -p admin/admin -q "ktadd host/cliente.empresa.local"
@@ -1559,7 +1734,7 @@ KVNO Principal
    2 host/cliente.empresa.local@EMPRESA.LOCAL
 ```
 
-6. Se reinicia la parte cliente de NFS para que arranque `rpc.gssd` (también se activa automáticamente al existir `/etc/krb5.keytab`):
+7. Se reinicia la parte cliente de NFS para que arranque `rpc.gssd` (también se activa automáticamente al existir `/etc/krb5.keytab`):
 
 ```bash
 usuario@cliente:~$ sudo systemctl restart nfs-client.target
@@ -1567,7 +1742,7 @@ usuario@cliente:~$ systemctl is-active rpc-gssd
 active
 ```
 
-7. Se hace un montaje manual de prueba exigiendo `sec=krb5p`:
+8. Se hace un montaje manual de prueba exigiendo `sec=krb5p`:
 
 ```bash
 usuario@cliente:~$ sudo mount -t nfs4 -o sec=krb5p servidor.empresa.local:/srv/nfs/documentos /mnt/documentos
@@ -1578,6 +1753,35 @@ usuario@cliente:~$ sudo umount /mnt/documentos
 ```
 
 > **Importante:** Con Kerberos el servidor se monta **siempre por su nombre completo** (`servidor.empresa.local`) y nunca por su IP: `rpc.gssd` construye el nombre del principal del servicio (`nfs/servidor.empresa.local`) a partir del nombre del servidor. Si se monta por IP o con un nombre que no coincide, el KDC responde que el principal no existe y el montaje falla con `access denied by server`.
+
+**Si el montaje falla con `Operation not permitted`**
+
+El mensaje es el mismo sea cual sea la causa, así que hay que averiguar primero **qué lado falla**. Al montar como root, `rpc.gssd` usa la clave del keytab del cliente para pedir el ticket de `nfs/servidor.empresa.local` y lo guarda en una caché especial para la máquina. Justo después del intento de montaje:
+
+```bash
+usuario@cliente:~$ sudo klist -c /tmp/krb5ccmachine_EMPRESA.LOCAL
+Ticket cache: FILE:/tmp/krb5ccmachine_EMPRESA.LOCAL
+Default principal: host/cliente.empresa.local@EMPRESA.LOCAL
+
+Valid starting     Expires            Service principal
+09/12/26 13:21:38  09/12/26 23:21:38  krbtgt/EMPRESA.LOCAL@EMPRESA.LOCAL
+09/12/26 13:21:38  09/12/26 23:21:38  nfs/servidor.empresa.local@
+        Ticket server: nfs/servidor.empresa.local@EMPRESA.LOCAL
+```
+
+- Si **aparece el ticket `nfs/servidor.empresa.local`**, el cliente ha hecho bien su parte y el problema está en el **servidor**.
+- Si **no aparece**, o la caché no existe, el problema está en el **cliente**: se mira el registro con `sudo journalctl -u rpc-gssd -n 30`.
+
+| Lado | Comprobación | Orden | Qué debe salir |
+|---|---|---|---|
+| Cliente | Nombre del equipo | `hostname -f` | `cliente.empresa.local` |
+| Cliente | Clave del equipo en el keytab | `sudo klist -k` | `host/cliente.empresa.local@EMPRESA.LOCAL` |
+| Cliente | `rpc.gssd` en marcha | `systemctl is-active rpc-gssd` | `active` |
+| Servidor | Exportación aplicada con Kerberos | `sudo exportfs -v` | `sec=krb5p` (y no `sec=sys`) |
+| Servidor | Verificador de tickets en marcha | `systemctl is-active gssproxy` y `cat /proc/net/rpc/use-gss-proxy` | `active` y `1` |
+| Servidor | Clave del servicio en el keytab, con la misma versión que en el KDC | `sudo klist -k` y `sudo kadmin.local -q "getprinc nfs/servidor.empresa.local" \| grep vno` | Mismo KVNO en ambas |
+
+> **Importante:** Cada comprobación hay que hacerla **en la máquina que indica la tabla**. Fíjate en el prompt antes de ejecutar: `gssproxy` y `rpc-svcgssd` aparecen parados o inexistentes en el cliente, y es normal, porque solo trabajan en el servidor.
 
 ### 9.15. Fase 2: montaje permanente con /etc/fstab
 
@@ -1596,7 +1800,7 @@ usuario@cliente:~$ sudo cp -pv /etc/fstab /etc/fstab.orig
 usuario@cliente:~$ sudo nano /etc/fstab
 ```
 
-```text
+```bash
 # Documentos de la empresa por NFSv4 con Kerberos
 servidor.empresa.local:/srv/nfs/documentos   /mnt/documentos   nfs4   sec=krb5p,_netdev,nofail   0   0
 ```
@@ -1628,7 +1832,7 @@ usuario@cliente:~$ sudo reboot
 
 **CLIENTE**
 
-1. Tras el reinicio, se inicia sesión como `pepe` e intenta acceder a su carpeta **sin ticket**:
+1. Tras el reinicio, se inicia sesión como `pepe` y se intenta acceder a su carpeta **sin ticket**:
 
 ```bash
 usuario@cliente:~$ su - pepe
@@ -1699,7 +1903,57 @@ martin@cliente:~$ exit
 
 > **Advertencia:** Kerberos protege frente a quien se hace pasar por otro **desde fuera** de su sesión, pero no frente al root de un equipo en el que la víctima **tenga una sesión abierta con ticket válido**: root puede leer la caché `/tmp/krb5cc_UID` de cualquier usuario y utilizar su ticket hasta que caduque. Por eso conviene ejecutar `kdestroy` al terminar y que los tickets no tengan una duración excesiva.
 
-> **Nota:** En la práctica se obtiene el ticket a mano con `kinit`. En un entorno real se instala en los clientes el módulo PAM de Kerberos (paquete `libpam-krb5`), que obtiene el ticket automáticamente al iniciar sesión con la contraseña de Kerberos del usuario, de modo que este no tiene que hacer nada especial.
+6. **Ticket automático al iniciar sesión.** Hasta ahora cada usuario tenía que ejecutar `kinit` después de entrar, y si se le olvidaba, se encontraba con `Permiso denegado` en `/mnt/documentos` aunque tuviera permisos. En un entorno real esto se automatiza con el **módulo PAM de Kerberos** (`pam_krb5`): al iniciar sesión, la contraseña que escribe el usuario se envía al KDC y, si es correcta, el ticket se obtiene en ese mismo momento.
+
+```bash
+usuario@cliente:~$ sudo apt install -y libpam-krb5
+```
+
+El paquete se añade solo a la configuración de PAM (`/etc/pam.d/common-auth` y `common-session`) mediante `pam-auth-update`. Se comprueba que aparece el módulo `pam_krb5.so`:
+
+```bash
+usuario@cliente:~$ grep krb5 /etc/pam.d/common-auth /etc/pam.d/common-session
+/etc/pam.d/common-auth:auth	[success=2 default=ignore]	pam_krb5.so minimum_uid=1000
+/etc/pam.d/common-session:session	optional			pam_krb5.so minimum_uid=1000
+```
+
+Si no aparece, se activa a mano con `sudo pam-auth-update`, marcando la opción *Kerberos authentication*.
+
+Se iguala la contraseña local de cada usuario con su contraseña de Kerberos (la que se puso con `addprinc` en el [apartado 9.12](#912-fase-2-principales-y-keytab-del-servidor)), para que siempre que entre obtenga ticket:
+
+```bash
+usuario@cliente:~$ sudo passwd ana
+```
+
+A partir de ahí, al iniciar sesión **con la contraseña de Kerberos** se obtiene el ticket. La prueba se hace desde `usuario` y no desde root, porque root no escribe contraseña al hacer `su`:
+
+```bash
+usuario@cliente:~$ su - ana
+Contraseña:
+ana@cliente:~$ klist
+Ticket cache: FILE:/tmp/krb5cc_1002_hT3kQp
+Default principal: ana@EMPRESA.LOCAL
+
+Valid starting       Expires              Service principal
+09/12/26 13:40:12  09/12/26 23:40:12  krbtgt/EMPRESA.LOCAL@EMPRESA.LOCAL
+	renew until 10/12/26 13:40:12
+ana@cliente:~$ ls -l /mnt/documentos/alumnos
+total 4
+-rw-r--r-- 1 pepe alumnos 54 dic  7 11:03 apuntes_pepe.txt
+ana@cliente:~$ exit
+```
+
+ana ya tiene su TGT sin haber escrito `kinit`. Al cerrar la sesión, el módulo borra la caché de tickets automáticamente. Funciona igual al entrar por consola, por SSH o en el escritorio gráfico.
+
+| Situación | Qué ocurre |
+|---|---|
+| El usuario escribe su contraseña **de Kerberos** | `pam_krb5` la valida contra el KDC, deja entrar y obtiene el ticket |
+| El usuario escribe su contraseña **local** (si es distinta) | `pam_krb5` falla, PAM prueba con `pam_unix` y deja entrar, pero **sin ticket**: el recurso NFS seguirá denegando el acceso |
+| Root hace `su - ana` | Root no escribe ninguna contraseña, así que no se obtiene ticket |
+
+> **Importante:** Para evitar confusiones, la contraseña local de cada usuario en el cliente debe ser **la misma** que su contraseña de Kerberos, o bien bloquearse la local (`sudo passwd -l ana`) para que solo sirva la de Kerberos. No debe **borrarse** con `passwd -d`, porque la cuenta quedaría sin contraseña y se podría entrar sin escribir nada. Lo ideal, y es lo que se hace en el escenario LDAP + Kerberos del documento de seguridad, es que las contraseñas **solo** estén en el KDC y que todos los equipos las comprueben contra él.
+
+> **Nota:** `rpc.gssd` encuentra el ticket aunque la caché tenga un nombre con sufijo aleatorio (`krb5cc_1002_hT3kQp`): busca en `/tmp` los ficheros `krb5cc*` cuyo propietario es el usuario que accede al recurso.
 
 ---
 
