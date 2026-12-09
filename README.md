@@ -228,9 +228,11 @@ Linux es conocido por su **seguridad, estabilidad y flexibilidad**, característ
 | 08 | [Acceso remoto gráfico](./servicios_en_red/08_acceso_remoto_grafico.md) | Escritorio remoto con xrdp y VNC a través de un túnel SSH. |
 | 09 | [Laboratorio: router con DHCP y DNS, servidor web y cliente](./servicios_en_red/09_laboratorio_router_dhcp_dns_web.md) | Una red completa en VirtualBox: NAT, Kea, BIND9 con DNS dinámico y Apache. |
 
+### Tareas
+
 | | Tarea | Enunciado | Solución |
 |:-:|---|:-:|:-:|
-| 01 | Servidor web Apache | [Ver](./servicios_en_red/tareas/tarea01/01_tarea.md) | [Ver](./servicios_en_red/tareas/tarea01/01_solucion.md) |
+| 8.1 | Servidor web Apache con hosts virtuales | [Ver](./servicios_en_red/tareas/tarea8.1/8.1_tarea.md) | [Ver](./servicios_en_red/tareas/tarea8.1/8.1_solucion.md) |
 
 ---
 
@@ -303,7 +305,7 @@ flowchart LR
     BS --> BS2(["tareas/<br/>boletines y tareas con sus scripts"])
 
     SR --> SR1["NN_servicio.md<br/>un servicio por documento"]
-    SR --> SR2(["tareas/"])
+    SR --> SR2(["tareas/tareaX.Y/<br/>enunciado y solución"])
 
     SO --> SO1["NN_tema.md<br/>LDAP, NFS, Kerberos y Samba"]
     SO --> SO2(["Active-Directory-Samba/<br/>serie sobre Samba AD"])
