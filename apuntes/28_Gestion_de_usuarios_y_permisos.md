@@ -32,6 +32,7 @@
    1. [Setuid (Set User ID - SUID)](#81-setuid-set-user-id---suid)
    2. [Setgid (Set Group ID - SGID)](#82-setgid-set-group-id---sgid)
    3. [Sticky bit](#83-sticky-bit)
+   4. [Explotación del SUID: escalada de privilegios](#84-explotación-del-suid-escalada-de-privilegios)
 9. [Comando install](#9-comando-install)
    1. [Opciones](#91-opciones)
    2. [Usos comunes](#92-usos-comunes)
@@ -1822,6 +1823,76 @@ usuario@debian:~$ tree /tmp/sticky/
 Sin el *sticky bit*, `mateo` ha podido borrar el fichero de `juan`, porque el directorio tiene permiso de escritura para todos. La pregunta de `rm` (*write-protected*) solo avisa de que `mateo` no tiene permiso de escritura sobre el **fichero**, pero para borrarlo basta con tenerlo sobre el **directorio**.
 
 > **Nota:** El *sticky bit* también se puede activar con `chmod +t`. En ficheros normales, Linux lo ignora: solo tiene efecto en directorios.
+
+### 8.4 Explotación del SUID: escalada de privilegios
+
+El apartado 8.1 avisaba de que un programa con SUID de `root` es un riesgo de seguridad. Este apartado muestra **por qué**, desde el punto de vista de un atacante que ya tiene una cuenta normal en la máquina y quiere llegar a `root`. Es una de las técnicas de *escalada de privilegios* (*privilege escalation*) más clásicas, y aparece constantemente en los retos de tipo CTF ([documento 41](41_Retos_Bandit_OverTheWire.md)).
+
+> **Advertencia:** Estas técnicas se explican con fines **didácticos y defensivos**: para entender el riesgo y saber auditar un sistema propio. Usarlas contra una máquina de la que no se tiene autorización por escrito es un delito. Practícalas solo en tus propias máquinas virtuales o en plataformas de CTF pensadas para ello.
+
+**La idea de fondo.** Un binario con SUID de `root` se ejecuta con los privilegios de `root` (su `EUSER` es `root`, apartado 8.1). Si ese binario permite, de una forma u otra, **ejecutar una orden arbitraria** —lanzar una *shell*, abrir un editor y desde él un comando, leer o escribir un fichero cualquiera—, entonces esa orden también se ejecuta como `root`. El atacante no rompe el binario: se aprovecha de una función legítima que nunca debió estar disponible con privilegios de `root`.
+
+**Paso 1: enumerar los binarios con SUID.** Es la misma orden del apartado 8.1. Lo primero que hace un atacante (y lo que debe hacer un administrador al auditar) es listar todos los ficheros con SUID y fijarse en los que no son los habituales:
+
+```bash
+usuario@debian:~$ find / -type f -perm -4000 2>/dev/null
+/usr/bin/passwd
+/usr/bin/sudo
+/usr/bin/su
+/usr/bin/mount
+/usr/bin/find
+```
+
+`passwd`, `sudo`, `su` o `mount` son normales. Pero `find` con SUID de `root` no pinta nada ahí: es un binario que sabe ejecutar comandos, así que es un candidato claro a explotación.
+
+**Paso 2: consultar cómo se explota.** Aquí entran las páginas web de referencia. La principal es **GTFOBins**:
+
+| Recurso | Dirección | Para qué sirve |
+|---|---|---|
+| **GTFOBins** | [gtfobins.github.io](https://gtfobins.github.io/) | Lista de más de 450 binarios de Unix y, para cada uno, el comando exacto que lo explota. Se filtra por la etiqueta **SUID** |
+| **LOLBAS** | [lolbas-project.github.io](https://lolbas-project.github.io/) | El equivalente para Windows (binarios «*living off the land*») |
+| **HackTricks** | [book.hacktricks.wiki](https://book.hacktricks.wiki/) | Guía amplia de escalada de privilegios en Linux, con el SUID como un capítulo más |
+
+En GTFOBins se busca el binario (por ejemplo `find`), se abre su ficha y se mira la sección **SUID**. Allí viene el comando que convierte ese permiso en una *shell* de `root`.
+
+**Paso 3: obtener la shell de root.** Siguiendo la ficha de `find` en GTFOBins, el comando es:
+
+```bash
+usuario@debian:~$ find . -exec /bin/sh -p \; -quit
+# whoami
+root
+```
+
+`find` tiene la opción `-exec`, pensada para ejecutar una orden sobre los ficheros que encuentra. Como `find` corre como `root`, la orden `/bin/sh` que lanza también corre como `root`, y el atacante obtiene una *shell* con el símbolo `#`.
+
+> **Importante:** La clave está en la opción **`-p`** de la *shell*. Por seguridad, `bash` y `sh` descartan los privilegios heredados por SUID nada más arrancar (igualan el usuario efectivo al real), **salvo** que se las llame con `-p`. Por eso en los ejemplos de GTFOBins aparece siempre `/bin/sh -p`: sin ella, la *shell* se abriría como el usuario normal y la escalada fallaría.
+
+**Otros ejemplos habituales.** Casi cualquier binario que sepa ejecutar comandos, abrir una *shell* o editar ficheros sirve. Son los comandos que da GTFOBins en la sección SUID de cada uno:
+
+| Binario con SUID | Comando que da una shell de `root` |
+|---|---|
+| `bash` | `bash -p` |
+| `vim` | `vim -c ':!/bin/sh -p'` |
+| `less` | abrir un fichero con `less` y escribir `!/bin/sh -p` |
+| `env` | `env /bin/sh -p` |
+| `nmap` (versiones antiguas) | `nmap --interactive` y luego `!sh` |
+| `cp` | copiar un `/etc/passwd` modificado, o sobrescribir un fichero del sistema |
+
+El caso de `cp` es distinto: no abre una *shell*, pero al poder **escribir cualquier fichero como `root`** permite, por ejemplo, añadir un usuario con UID 0 a `/etc/passwd`, o darse permisos en `/etc/sudoers`. Leer o escribir ficheros arbitrarios como `root` es tan peligroso como abrir una *shell*.
+
+**Herramientas de enumeración automática.** En lugar de revisar los binarios a mano, se suelen usar *scripts* que listan los SUID (y otros vectores) y los cruzan directamente con GTFOBins:
+
+- **LinPEAS** ([github.com/peass-ng/PEASS-ng](https://github.com/peass-ng/PEASS-ng)): el más completo; marca en rojo los binarios SUID explotables.
+- **LinEnum** y **linux-smart-enumeration**: alternativas más ligeras.
+
+**Cómo defenderse.** Desde el lado del administrador, que es lo que interesa en este módulo:
+
+1. **Audita** periódicamente los binarios con SUID con `find / -type f -perm -4000 2>/dev/null` y compáralos con una lista conocida; vigila que no aparezcan nuevos.
+2. **Quita el SUID** a lo que no lo necesite: `chmod u-s /ruta/binario`.
+3. **No pongas SUID** a binarios que sepan ejecutar comandos, editar ficheros o escribir rutas arbitrarias (`find`, `vim`, `cp`, `tar`, `env`...). Si un programa solo necesita una parte de los privilegios de `root`, usa *capabilities* (sección 12), que son más finas.
+4. **Monta con `nosuid`** las particiones donde escriben los usuarios (`/tmp`, `/home`, memorias USB), para que un SUID colocado ahí no tenga efecto (apartado 8.1 y documento 25).
+
+> **Nota:** Linux ignora el SUID en los *scripts* (apartado 8.1), así que esta técnica afecta solo a programas compilados. Aun así, un *script* ejecutado **desde** `sudo` o un binario SUID sí puede ser un vector: GTFOBins también documenta la explotación por la vía de `sudo` y de las *capabilities*, no solo del SUID.
 
 ---
 
