@@ -6,7 +6,7 @@
    1. [Fundamentos: cifrado simétrico y asimétrico](#11-fundamentos-cifrado-simétrico-y-asimétrico)
    2. [Three-way handshake](#12-three-way-handshake)
    3. [SSH-TRANS](#13-ssh-trans)
-   4. [Intercambio de claves (SSH_MSG_KEXINIT)](#14-intercambio-de-claves-sshmsgkexinit)
+   4. [Intercambio de claves (SSH_MSG_KEXINIT)](#14-intercambio-de-claves-ssh_msg_kexinit)
    5. [Fingerprint del servidor](#15-fingerprint-del-servidor)
    6. [Generación de la clave de sesión](#16-generación-de-la-clave-de-sesión)
 2. [Comandos para instalar el servidor SSH en Debian](#2-comandos-para-instalar-el-servidor-ssh-en-debian)
@@ -16,32 +16,55 @@
    3. [Comando SSH + contraseña](#33-comando-ssh--contraseña)
    4. [Cifrado asimétrico](#34-cifrado-asimétrico)
    5. [Práctica guiada: conexión por clave desde Windows a una máquina virtual](#35-práctica-guiada-conexión-por-clave-desde-windows-a-una-máquina-virtual)
-   6. [Diferencia entre known_hosts y authorized_keys](#36-diferencia-entre-knownhosts-y-authorizedkeys)
+   6. [Diferencia entre known_hosts y authorized_keys](#36-diferencia-entre-known_hosts-y-authorized_keys)
 4. [scp](#4-scp)
    1. [scp de máquina A a B indicado desde máquina C](#41-scp-de-máquina-a-a-b-indicado-desde-máquina-c)
    2. [Ejemplos de uso curiosos y cuestiones a considerar](#42-ejemplos-de-uso-curiosos-y-cuestiones-a-considerar)
 5. [Fichero de configuración del cliente (~/.ssh/config)](#5-fichero-de-configuración-del-cliente-sshconfig)
 6. [Endurecimiento del servidor SSH](#6-endurecimiento-del-servidor-ssh)
-7. [Túneles SSH y reenvío de puertos](#7-túneles-ssh-y-reenvío-de-puertos)
-   1. [Reenvío local (`-L`)](#71-reenvío-local--l)
-   2. [Reenvío remoto (`-R`)](#72-reenvío-remoto--r)
-   3. [Reenvío dinámico (`-D`): un proxy SOCKS](#73-reenvío-dinámico--d-un-proxy-socks)
-   4. [Opciones útiles para túneles](#74-opciones-útiles-para-túneles)
-8. [Resumen: ssh, scp y sftp](#8-resumen-ssh-scp-y-sftp)
-   1. [ssh](#81-ssh)
-   2. [scp](#82-scp)
-   3. [sftp](#83-sftp)
-9. [Práctica: los retos Bandit](#9-práctica-los-retos-bandit)
-10. [Uso de PuTTY como cliente SSH en Windows](#10-uso-de-putty-como-cliente-ssh-en-windows)
-    1. [Instalación](#101-instalación)
-    2. [Primera conexión paso a paso](#102-primera-conexión-paso-a-paso)
-    3. [Guardar sesiones para no repetir datos](#103-guardar-sesiones-para-no-repetir-datos)
-    4. [Ajustes recomendados](#104-ajustes-recomendados)
-    5. [Autenticación por clave con PuTTYgen](#105-autenticación-por-clave-con-puttygen)
-    6. [Pageant: el agente de claves](#106-pageant-el-agente-de-claves)
-    7. [Transferencia de ficheros: pscp y psftp](#107-transferencia-de-ficheros-pscp-y-psftp)
-    8. [El verdadero potencial: túneles SSH (reenvío de puertos)](#108-el-verdadero-potencial-túneles-ssh-reenvío-de-puertos)
-    9. [Alternativa moderna: el cliente ssh de Windows](#109-alternativa-moderna-el-cliente-ssh-de-windows)
+   1. [Antes de empezar: no quedarse fuera](#61-antes-de-empezar-no-quedarse-fuera)
+   2. [Actualizar y saber dónde configurar](#62-actualizar-y-saber-dónde-configurar)
+   3. [Autenticación robusta](#63-autenticación-robusta)
+   4. [Limitar quién puede entrar](#64-limitar-quién-puede-entrar)
+   5. [Desactivar lo que no se usa y poner límites](#65-desactivar-lo-que-no-se-usa-y-poner-límites)
+   6. [Algoritmos criptográficos y claves de host](#66-algoritmos-criptográficos-y-claves-de-host)
+   7. [Segundo factor de autenticación (2FA)](#67-segundo-factor-de-autenticación-2fa)
+   8. [Protección en la red](#68-protección-en-la-red)
+   9. [Bloqueo automático con fail2ban](#69-bloqueo-automático-con-fail2ban)
+   10. [Registros y vigilancia](#610-registros-y-vigilancia)
+   11. [Configuración completa de ejemplo](#611-configuración-completa-de-ejemplo)
+   12. [Lista de comprobación](#612-lista-de-comprobación)
+7. [Port knocking con knockd](#7-port-knocking-con-knockd)
+   1. [Qué es el port knocking](#71-qué-es-el-port-knocking)
+   2. [Escenario de la práctica](#72-escenario-de-la-práctica)
+   3. [Instalación](#73-instalación)
+   4. [Preparar el cortafuegos](#74-preparar-el-cortafuegos)
+   5. [Configurar knockd](#75-configurar-knockd)
+   6. [Activar el servicio](#76-activar-el-servicio)
+   7. [Conectar desde el cliente](#77-conectar-desde-el-cliente)
+   8. [Variantes con ufw y nftables](#78-variantes-con-ufw-y-nftables)
+   9. [Comprobación y diagnóstico](#79-comprobación-y-diagnóstico)
+   10. [Limitaciones y recomendaciones](#710-limitaciones-y-recomendaciones)
+8. [Túneles SSH y reenvío de puertos](#8-túneles-ssh-y-reenvío-de-puertos)
+   1. [Reenvío local (`-L`)](#81-reenvío-local--l)
+   2. [Reenvío remoto (`-R`)](#82-reenvío-remoto--r)
+   3. [Reenvío dinámico (`-D`): un proxy SOCKS](#83-reenvío-dinámico--d-un-proxy-socks)
+   4. [Opciones útiles para túneles](#84-opciones-útiles-para-túneles)
+9. [Resumen: ssh, scp y sftp](#9-resumen-ssh-scp-y-sftp)
+   1. [ssh](#91-ssh)
+   2. [scp](#92-scp)
+   3. [sftp](#93-sftp)
+10. [Práctica: los retos Bandit](#10-práctica-los-retos-bandit)
+11. [Uso de PuTTY como cliente SSH en Windows](#11-uso-de-putty-como-cliente-ssh-en-windows)
+    1. [Instalación](#111-instalación)
+    2. [Primera conexión paso a paso](#112-primera-conexión-paso-a-paso)
+    3. [Guardar sesiones para no repetir datos](#113-guardar-sesiones-para-no-repetir-datos)
+    4. [Ajustes recomendados](#114-ajustes-recomendados)
+    5. [Autenticación por clave con PuTTYgen](#115-autenticación-por-clave-con-puttygen)
+    6. [Pageant: el agente de claves](#116-pageant-el-agente-de-claves)
+    7. [Transferencia de ficheros: pscp y psftp](#117-transferencia-de-ficheros-pscp-y-psftp)
+    8. [El verdadero potencial: túneles SSH (reenvío de puertos)](#118-el-verdadero-potencial-túneles-ssh-reenvío-de-puertos)
+    9. [Alternativa moderna: el cliente ssh de Windows](#119-alternativa-moderna-el-cliente-ssh-de-windows)
 
 ---
 
@@ -931,27 +954,552 @@ Con esa configuración, `ssh web` equivale a `ssh -p 2222 -i ~/.ssh/id_ed25519_w
 
 ## 6. Endurecimiento del servidor SSH
 
-El servicio SSH es, por su propia naturaleza, uno de los principales objetivos de ataque de un servidor expuesto a Internet, que recibe intentos de acceso automatizados de forma constante. Su configuración reside en `/etc/ssh/sshd_config` y conviene revisar al menos estas directivas:
+El servicio SSH es, por su propia naturaleza, uno de los principales objetivos de ataque de un servidor expuesto a Internet, que recibe intentos de acceso automatizados de forma constante. **Endurecer** o **securizar** el servidor consiste en reducir lo que un atacante puede hacer: desactivar lo que no se usa, exigir una autenticación robusta, limitar quién puede entrar y vigilar lo que ocurre. Ninguna medida basta por sí sola: la seguridad se construye **por capas**, de modo que si una falla queden las demás.
+
+```mermaid
+flowchart TB
+    A["Atacante en Internet"] --> C1["1. Red: cortafuegos, VPN, port knocking"]
+    C1 --> C2["2. Bloqueo automático: fail2ban"]
+    C2 --> C3["3. Autenticación: claves y segundo factor"]
+    C3 --> C4["4. Autorización: usuarios y grupos permitidos"]
+    C4 --> C5["5. Sesión: funciones desactivadas y límites"]
+    C5 --> S["Sistema actualizado y vigilado"]
+```
+
+### 6.1 Antes de empezar: no quedarse fuera
+
+Un error al configurar SSH en un servidor remoto puede cerrar la **única vía de acceso**. Antes de tocar nada conviene seguir siempre estas precauciones:
+
+1. Tener acceso alternativo por **consola** (la ventana de la máquina virtual, la consola del proveedor o el acceso físico).
+2. Hacer una copia de la configuración: `sudo cp -a /etc/ssh /etc/ssh.copia`.
+3. **Validar** la sintaxis antes de reiniciar: `sudo sshd -t`. Si no muestra nada, no hay errores.
+4. **Mantener abierta la sesión actual** y comprobar el acceso desde una **segunda terminal** antes de cerrarla.
+
+```bash
+root@debian:~# sshd -t && systemctl restart ssh
+```
+
+> **Nota:** En las versiones recientes de Ubuntu el servicio se activa mediante `ssh.socket`. En ese caso, para que un cambio de puerto surta efecto hay que ejecutar `systemctl daemon-reload && systemctl restart ssh.socket`.
+
+### 6.2 Actualizar y saber dónde configurar
+
+La primera medida es mantener el software al día, porque las vulnerabilidades publicadas se explotan en cuestión de horas. Con `unattended-upgrades` las actualizaciones de seguridad se instalan solas:
+
+```bash
+sudo apt update && sudo apt upgrade
+sudo apt install unattended-upgrades
+sudo dpkg-reconfigure -plow unattended-upgrades
+```
+
+La configuración del servidor está en `/etc/ssh/sshd_config`, que en Debian y Ubuntu incluye al principio los ficheros de `/etc/ssh/sshd_config.d/`. En `sshd`, para cada directiva **vale el primer valor que se lee**, así que lo más limpio es escribir los cambios en un fichero propio cuyo nombre ordene antes que los demás, sin tocar el original:
+
+```bash
+sudo nano /etc/ssh/sshd_config.d/00-endurecimiento.conf
+```
+
+Para saber qué configuración se está aplicando **realmente**, sin adivinar, se le pregunta al propio servidor:
+
+```bash
+sudo sshd -T                                   # todas las directivas efectivas
+sudo sshd -T | grep -Ei 'permitroot|password'  # solo las que interesan
+```
+
+### 6.3 Autenticación robusta
+
+Estas son las directivas que más reducen el riesgo:
 
 | Directiva | Valor recomendado | Motivo |
 |---|---|---|
-| `PermitRootLogin` | `no` | Impide el acceso directo como `root`. Obliga a entrar con un usuario normal y escalar después con `sudo`, lo que deja rastro en `/var/log/auth.log`. |
-| `PasswordAuthentication` | `no` | Desactiva las contraseñas y exige autenticación por clave, inmune a los ataques de fuerza bruta. |
-| `Port` | distinto de `22` | Cambiarlo no aporta seguridad real, pero reduce drásticamente el ruido de los escaneos automatizados. |
-| `AllowUsers` / `AllowGroups` | la lista necesaria | Restringe quién puede conectarse, en lugar de permitir a cualquier cuenta del sistema. |
-| `X11Forwarding` | `no` salvo que se use | Reduce la superficie de ataque desactivando la redirección gráfica. |
+| `PermitRootLogin` | `no` | Impide el acceso directo como `root`. Obliga a entrar con un usuario normal y escalar después con `sudo`, lo que deja rastro en los registros. |
+| `PubkeyAuthentication` | `yes` | Permite la autenticación por clave. |
+| `PasswordAuthentication` | `no` | Desactiva las contraseñas, inmunizando al servidor frente a la fuerza bruta. |
+| `KbdInteractiveAuthentication` | `no` | Cierra la otra vía por la que PAM puede pedir una contraseña. |
+| `PermitEmptyPasswords` | `no` | Nunca se admiten cuentas sin contraseña. |
+| `AuthenticationMethods` | `publickey` | Deja claro que el único método válido es la clave. |
 
-> **Advertencia:** Antes de reiniciar `sshd` tras cambiar su configuración, conviene validarla con `sshd -t`, que detecta errores de sintaxis. Un fallo aquí puede dejar el servicio sin arrancar y, en un servidor remoto, cerrar la única vía de acceso. Por el mismo motivo, es prudente **mantener abierta la sesión actual** y comprobar el acceso desde una segunda terminal antes de cerrarla:
->
-> ```bash
-> root@debian:~# sshd -t && systemctl restart ssh
-> ```
+> **Recuerda:** Antes de desactivar `PasswordAuthentication` hay que haber copiado la clave pública al servidor con `ssh-copy-id usuario@servidor` y haber comprobado que se entra con ella. De lo contrario, al reiniciar el servicio se pierde el único método de acceso.
 
-> **Recuerda:** Tras deshabilitar `PasswordAuthentication` es imprescindible haber copiado antes la clave pública al servidor con `ssh-copy-id usuario@servidor`. De lo contrario, al reiniciar el servicio se pierde el único método de acceso que quedaba.
+Las claves deben ser **Ed25519** (o RSA de 4096 bits) y llevar **passphrase** (apartado 3.4). Además, en el servidor cada clave de `~/.ssh/authorized_keys` puede **restringirse** con opciones que se escriben delante de ella:
+
+```text
+from="192.168.1.0/24" ssh-ed25519 AAAA... admin@portatil
+restrict,command="/usr/local/bin/copia.sh" ssh-ed25519 AAAA... copias@servidor
+restrict,pty,expiry-time="20271231" ssh-ed25519 AAAA... becario@equipo
+```
+
+| Opción | Efecto |
+|---|---|
+| `from="..."` | La clave solo se acepta desde esas direcciones. |
+| `restrict` | Desactiva todo (reenvíos, terminal, agente, X11). Después se habilita solo lo necesario, como `pty`. |
+| `command="..."` | La clave solo puede ejecutar esa orden, aunque el cliente pida otra. Ideal para tareas automatizadas. |
+| `expiry-time="AAAAMMDD"` | La clave deja de valer en esa fecha. |
+
+Conviene además revisar periódicamente los `authorized_keys` y eliminar las claves de personas o equipos que ya no deban entrar.
+
+### 6.4 Limitar quién puede entrar
+
+Que exista una cuenta en el sistema no significa que deba poder acceder por SSH. Lo más cómodo es crear un grupo y permitir solo a sus miembros:
+
+```bash
+sudo groupadd ssh-users
+sudo usermod -aG ssh-users operador
+```
+
+```text
+# /etc/ssh/sshd_config.d/00-endurecimiento.conf
+AllowGroups ssh-users
+```
+
+También existen `AllowUsers` (lista de usuarios, que admite `usuario@red`), `DenyUsers` y `DenyGroups`.
+
+El bloque **`Match`** permite aplicar reglas distintas según el usuario, el grupo o la dirección de origen. Un caso muy útil son los usuarios que solo deben **transferir ficheros** y no tener terminal, encerrados en su propio directorio:
+
+```text
+# Al final de /etc/ssh/sshd_config
+Match Group sftponly
+    ChrootDirectory /srv/sftp/%u
+    ForceCommand internal-sftp
+    AllowTcpForwarding no
+    X11Forwarding no
+```
+
+```bash
+sudo groupadd sftponly
+sudo useradd -m -G sftponly,ssh-users -s /usr/sbin/nologin cliente1
+sudo mkdir -p /srv/sftp/cliente1/subidas
+sudo chown root:root /srv/sftp /srv/sftp/cliente1
+sudo chmod 755 /srv/sftp /srv/sftp/cliente1
+sudo chown cliente1:cliente1 /srv/sftp/cliente1/subidas
+```
+
+> **Importante:** El directorio de `ChrootDirectory`, y todos los que están por encima, deben pertenecer a `root` y no ser escribibles por otros. Si no, `sshd` rechaza la conexión. Por eso el usuario escribe en un subdirectorio (`subidas`).
+
+### 6.5 Desactivar lo que no se usa y poner límites
+
+Cada función activa es una posible puerta. Si no se necesita, se desactiva:
+
+| Directiva | Valor | Qué evita |
+|---|---|---|
+| `X11Forwarding` | `no` | Redirección gráfica (apartado 3.2). |
+| `AllowTcpForwarding` | `no` | Que la sesión se use como túnel hacia la red interna (apartado 8). |
+| `AllowAgentForwarding` | `no` | Que un servidor comprometido use las claves del `ssh-agent` del cliente. |
+| `AllowStreamLocalForwarding` | `no` | Reenvío de *sockets* locales. |
+| `PermitTunnel` | `no` | Túneles de capa 3 (VPN sobre SSH). |
+| `GatewayPorts` | `no` | Que los puertos reenviados queden expuestos a toda la red. |
+| `PermitUserEnvironment` | `no` | Que el usuario altere el entorno para saltarse restricciones. |
+
+Y estos límites frenan los ataques automatizados y las sesiones abandonadas:
+
+| Directiva | Valor | Significado |
+|---|---|---|
+| `MaxAuthTries` | `3` | Intentos de autenticación por conexión. |
+| `LoginGraceTime` | `30` | Segundos para autenticarse antes de cortar. |
+| `MaxStartups` | `10:30:60` | Limita las conexiones simultáneas sin autenticar: a partir de 10 descarta el 30 %, y a partir de 60, todas. |
+| `MaxSessions` | `4` | Sesiones por cada conexión. |
+| `ClientAliveInterval` | `300` | Cada 5 minutos comprueba que el cliente sigue respondiendo. |
+| `ClientAliveCountMax` | `2` | Tras 2 comprobaciones sin respuesta, cierra la sesión. |
+
+> **Nota:** `ClientAliveInterval` cierra las conexiones **que han dejado de responder**, no las de un usuario que simplemente no teclea. Para cerrar terminales inactivas se puede definir la variable `TMOUT` de la shell.
+
+Si un cliente escribe demasiadas claves de prueba antes de la correcta, `MaxAuthTries 3` puede rechazarlo. Se resuelve indicando la clave concreta con `IdentitiesOnly yes` en su `~/.ssh/config`.
+
+### 6.6 Algoritmos criptográficos y claves de host
+
+Los valores por defecto de un OpenSSH actual son buenos. Lo prudente no es escribir una lista fija, que se queda anticuada, sino **retirar** los algoritmos débiles de la lista por defecto con el prefijo `-`:
+
+```text
+KexAlgorithms -diffie-hellman-group14*,ecdh-sha2-nistp*
+MACs -*sha1*,umac-64*
+RequiredRSASize 3072
+```
+
+Las claves de host identifican al servidor. Si la máquina es un **clon** o las claves son antiguas, se regeneran (los clientes avisarán de que la huella ha cambiado y habrá que actualizar su `known_hosts`):
+
+```bash
+sudo rm /etc/ssh/ssh_host_*
+sudo ssh-keygen -A
+sudo systemctl restart ssh
+```
+
+La herramienta **`ssh-audit`** analiza un servidor y señala los algoritmos débiles:
+
+```bash
+sudo apt install ssh-audit
+ssh-audit localhost
+```
+
+### 6.7 Segundo factor de autenticación (2FA)
+
+Para accesos críticos se puede exigir, además de la clave, un **código temporal** (TOTP) generado por una aplicación del móvil. Así, robar la clave privada no basta para entrar.
+
+```bash
+sudo apt install libpam-google-authenticator
+google-authenticator        # lo ejecuta cada usuario: muestra un código QR y códigos de emergencia
+```
+
+En `/etc/pam.d/sshd` se comenta la línea `@include common-auth` (para que no pida además la contraseña) y se añade:
+
+```text
+auth required pam_google_authenticator.so
+```
+
+En la configuración de SSH se cambian estos valores:
+
+```text
+KbdInteractiveAuthentication yes
+AuthenticationMethods publickey,keyboard-interactive
+```
+
+> **Importante:** Los códigos TOTP dependen de la hora: el servidor y el móvil deben estar sincronizados (NTP). Hay que guardar en lugar seguro los códigos de emergencia.
+
+### 6.8 Protección en la red
+
+Lo que no se puede alcanzar no se puede atacar. Si solo hay que administrar desde ciertas redes, el cortafuegos debe permitir SSH **solo desde ellas** (documentos 44 y 46):
+
+```bash
+sudo ufw default deny incoming
+sudo ufw allow from 192.168.1.0/24 to any port 22 proto tcp
+sudo ufw enable
+sudo ufw limit 22/tcp     # alternativa si debe estar abierto: limita los intentos seguidos por IP
+```
+
+Otras medidas relacionadas:
+
+- **`Port`** distinto de 22: no aporta seguridad real, pero reduce drásticamente el ruido de los escaneos automatizados.
+- **`ListenAddress`**: hace que el servicio escuche solo en una interfaz, por ejemplo la de la red de gestión.
+- **`AddressFamily inet`**: si no se usa IPv6, escuchar solo en IPv4.
+- **VPN** (WireGuard u OpenVPN): la opción más robusta. SSH solo es accesible desde dentro de la VPN.
+- **Port knocking**: el puerto permanece cerrado hasta que el cliente envía una secuencia secreta (apartado 7).
+
+### 6.9 Bloqueo automático con fail2ban
+
+**fail2ban** vigila los registros y, cuando una dirección IP acumula demasiados fallos, la **bloquea** en el cortafuegos durante un tiempo.
+
+```bash
+sudo apt install fail2ban
+sudo nano /etc/fail2ban/jail.local
+```
+
+```ini
+[sshd]
+enabled  = true
+port     = ssh
+backend  = systemd
+maxretry = 3
+findtime = 10m
+bantime  = 1h
+ignoreip = 127.0.0.1/8 192.168.1.10
+```
+
+```bash
+sudo systemctl restart fail2ban
+sudo fail2ban-client status sshd                      # fallos y direcciones bloqueadas
+sudo fail2ban-client set sshd unbanip 203.0.113.5     # desbloquear una dirección
+```
+
+`maxretry` son los fallos permitidos dentro de la ventana `findtime`, y `bantime` lo que dura el bloqueo. Si SSH escucha en otro puerto, hay que indicarlo en `port`. Los archivos `.conf` originales no se editan: los cambios van en `jail.local`.
+
+### 6.10 Registros y vigilancia
+
+De poco sirve protegerse si no se mira lo que ocurre. Con `LogLevel VERBOSE` queda anotada además la huella de la clave usada en cada acceso:
+
+| Orden | Qué muestra |
+|---|---|
+| `journalctl -u ssh -f` | Actividad del servicio en directo. |
+| `journalctl -u ssh \| grep -E "Failed\|Invalid"` | Intentos fallidos. |
+| `journalctl -u ssh \| grep Accepted` | Accesos correctos, con usuario, IP y método. |
+| `last -a` y `lastb` | Sesiones iniciadas y fallidas. |
+| `who` y `ss -tnp \| grep :22` | Quién está conectado ahora. |
+
+También es útil un **aviso de uso autorizado** antes del inicio de sesión (`Banner /etc/issue.net`) y no revelar la versión de la distribución (`DebianBanner no`).
+
+### 6.11 Configuración completa de ejemplo
+
+```text
+# /etc/ssh/sshd_config.d/00-endurecimiento.conf
+
+# Autenticación
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+AuthenticationMethods publickey
+
+# Quién puede entrar
+AllowGroups ssh-users
+
+# Funciones que no se usan
+X11Forwarding no
+AllowTcpForwarding no
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+PermitTunnel no
+GatewayPorts no
+PermitUserEnvironment no
+
+# Límites
+MaxAuthTries 3
+MaxSessions 4
+MaxStartups 10:30:60
+LoginGraceTime 30
+ClientAliveInterval 300
+ClientAliveCountMax 2
+
+# Criptografía
+KexAlgorithms -diffie-hellman-group14*,ecdh-sha2-nistp*
+MACs -*sha1*,umac-64*
+RequiredRSASize 3072
+
+# Registro e información
+LogLevel VERBOSE
+Banner /etc/issue.net
+DebianBanner no
+```
+
+> **Advertencia:** No se debe copiar este fichero sin adaptarlo. Con `AllowGroups ssh-users`, si el usuario no está en ese grupo **no podrá entrar**; y con `AllowTcpForwarding no` dejan de funcionar los túneles del apartado 8.
+
+### 6.12 Lista de comprobación
+
+| Prioridad | Medida | Comprobación |
+|---|---|---|
+| Imprescindible | Sistema actualizado | `apt list --upgradable` |
+| Imprescindible | Acceso solo por clave | `sshd -T \| grep passwordauthentication` |
+| Imprescindible | `root` sin acceso directo | `sshd -T \| grep permitrootlogin` |
+| Muy recomendable | Usuarios o grupos permitidos | `sshd -T \| grep allow` |
+| Muy recomendable | Cortafuegos limitando el origen | `sudo ufw status` |
+| Muy recomendable | fail2ban activo | `sudo fail2ban-client status sshd` |
+| Recomendable | Reenvíos y X11 desactivados | `sshd -T \| grep forward` |
+| Recomendable | Algoritmos débiles retirados | `ssh-audit localhost` |
+| Según el caso | 2FA, VPN o port knocking | Probar el acceso desde fuera |
 
 ---
 
-## 7. Túneles SSH y reenvío de puertos
+## 7. Port knocking con knockd
+
+### 7.1 Qué es el port knocking
+
+El ***port knocking*** (“llamar a los puertos”) mantiene el puerto SSH **cerrado en el cortafuegos** y solo lo abre a quien antes “llama” a una **secuencia secreta de puertos**, como una contraseña que se teclea golpeando puertas. Un servicio, **`knockd`**, observa los paquetes que llegan a la interfaz de red (aunque el cortafuegos los descarte) y, cuando reconoce la secuencia, ejecuta una orden que abre el puerto **solo para la IP que ha llamado**.
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant F as Cortafuegos del servidor
+    participant K as knockd
+    C->>F: Intenta conectar al 22
+    Note over F: Descartado: puerto cerrado
+    C->>K: Llama a 7000, 8000 y 9000 (en orden)
+    K->>F: Abrir el 22 solo para la IP del cliente
+    C->>F: Conexión SSH al 22
+    F-->>C: Aceptada
+    Note over K,F: Pasados unos segundos se vuelve a cerrar.<br/>La sesión ya abierta continúa
+```
+
+Un escaneo de puertos ve el 22 como `filtered`, así que los ataques automatizados ni siquiera saben que hay un servicio SSH.
+
+> **Importante:** El port knocking es una **capa adicional**, no un sustituto del endurecimiento del apartado 6. La secuencia viaja sin cifrar: quien pueda capturar el tráfico puede repetirla. Por eso las claves, el control de usuarios y fail2ban siguen siendo necesarios.
+
+### 7.2 Escenario de la práctica
+
+| Máquina | Dirección | Papel |
+|---|---|---|
+| Servidor | `192.168.56.10` (interfaz `enp0s8`) | Debian con `openssh-server` y `knockd` |
+| Cliente | `192.168.56.1` | Equipo desde el que se administra |
+
+> **Nota:** En VirtualBox conviene usar **adaptador puente** o **solo anfitrión**. Con NAT y reenvío de puertos habría que reenviar también los puertos de la secuencia y el servidor vería otra dirección de origen.
+
+Antes de cerrar nada hay que comprobar que se accede por SSH y que se tiene **acceso por consola** al servidor.
+
+### 7.3 Instalación
+
+El paquete `knockd` incluye el demonio (`knockd`) y el cliente (`knock`):
+
+```bash
+sudo apt update
+sudo apt install knockd iptables iptables-persistent
+```
+
+Durante la instalación de `iptables-persistent` se puede responder que sí guarde las reglas actuales. No se debe combinar con `ufw` (véase 7.8).
+
+### 7.4 Preparar el cortafuegos
+
+Se necesitan tres reglas, **en este orden**: aceptar el tráfico de las conexiones ya establecidas, aceptar el local y descartar las conexiones nuevas a SSH.
+
+```bash
+# Red de seguridad: si algo sale mal, la regla de bloqueo se borra sola en 10 minutos
+sudo apt install at
+echo "iptables -D INPUT -p tcp --dport 22 -j DROP" | sudo at now + 10 minutes
+
+sudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+sudo iptables -A INPUT -i lo -j ACCEPT
+sudo iptables -A INPUT -p tcp --dport 22 -j DROP
+sudo iptables -L INPUT -n --line-numbers
+```
+
+La primera regla es la que permite que **la sesión abierta no se corte**, y que las sesiones sigan vivas cuando el puerto se vuelva a cerrar. Una vez comprobado que todo funciona, se cancela la tarea de seguridad (`sudo atq` y `sudo atrm N`) y se hacen permanentes las reglas:
+
+```bash
+sudo netfilter-persistent save
+```
+
+> **Advertencia:** Las reglas se guardan **antes** de llamar a los puertos. Si se guardan mientras hay una puerta abierta, esa excepción quedará permanente.
+
+### 7.5 Configurar knockd
+
+La configuración está en `/etc/knockd.conf`. La forma recomendada **abre y cierra sola**: el puerto queda abierto unos segundos, suficientes para conectar.
+
+```ini
+[options]
+    UseSyslog
+
+[SSH]
+    sequence      = 7000,8000,9000
+    seq_timeout   = 10
+    tcpflags      = syn
+    start_command = /usr/sbin/iptables -I INPUT 1 -s %IP% -p tcp --dport 22 -j ACCEPT
+    cmd_timeout   = 15
+    stop_command  = /usr/sbin/iptables -D INPUT -s %IP% -p tcp --dport 22 -j ACCEPT
+```
+
+| Parámetro | Significado |
+|---|---|
+| `sequence` | Puertos a los que hay que llamar, en orden. Se puede indicar el protocolo: `7000:tcp,8000:udp`. |
+| `seq_timeout` | Segundos para completar la secuencia. |
+| `tcpflags` | Solo cuentan los paquetes TCP con esa bandera (`syn`: inicio de conexión). |
+| `start_command` | Orden que se ejecuta al completar la secuencia. `%IP%` es la dirección del cliente. |
+| `cmd_timeout` | Segundos tras los cuales se ejecuta `stop_command`. |
+| `stop_command` | Orden que vuelve a cerrar el puerto. |
+
+> **Importante:** La regla se **inserta** (`-I INPUT 1`), no se añade al final (`-A`). Con `-A` quedaría detrás del `DROP` y el puerto seguiría cerrado. Es el fallo más habitual, porque el fichero de ejemplo que trae el paquete usa `-A`.
+
+La alternativa es abrir y cerrar **a mano**, con dos secuencias distintas:
+
+```ini
+[openSSH]
+    sequence    = 7000,8000,9000
+    seq_timeout = 10
+    tcpflags    = syn
+    command     = /usr/sbin/iptables -I INPUT 1 -s %IP% -p tcp --dport 22 -j ACCEPT
+
+[closeSSH]
+    sequence    = 9000,8000,7000
+    seq_timeout = 10
+    tcpflags    = syn
+    command     = /usr/sbin/iptables -D INPUT -s %IP% -p tcp --dport 22 -j ACCEPT
+```
+
+> **Recuerda:** Los puertos del ejemplo son públicos. En un servidor real se eligen otros, **no consecutivos**, con al menos tres o cuatro llamadas y mezclando TCP y UDP.
+
+### 7.6 Activar el servicio
+
+En Debian hay que habilitarlo y decirle en qué interfaz escuchar en `/etc/default/knockd`:
+
+```bash
+START_KNOCKD=1
+KNOCKD_OPTS="-i enp0s8"
+```
+
+```bash
+sudo systemctl enable --now knockd
+sudo systemctl status knockd
+```
+
+> **Nota:** En algunas versiones, `systemctl enable` avisa de que la unidad no tiene sección de instalación y el servicio no arrancaría al reiniciar. Se soluciona con `sudo systemctl edit --full knockd`, añadiendo al final `[Install]` y `WantedBy=multi-user.target`, y repitiendo el `enable`.
+
+### 7.7 Conectar desde el cliente
+
+Desde **Linux**, con el cliente `knock`:
+
+```bash
+knock -v 192.168.56.10 7000 8000 9000
+ssh usuario@192.168.56.10
+```
+
+Sin `knock`, se puede hacer con `nmap`:
+
+```bash
+for p in 7000 8000 9000; do
+  sudo nmap -Pn -sS --max-retries 0 -p $p 192.168.56.10 > /dev/null
+done
+ssh usuario@192.168.56.10
+```
+
+Desde **Windows** (PowerShell), sin instalar nada:
+
+```powershell
+foreach ($p in 7000,8000,9000) {
+    $c = New-Object Net.Sockets.TcpClient
+    $c.ConnectAsync("192.168.56.10", $p) | Out-Null
+    Start-Sleep -Milliseconds 200
+    $c.Close()
+}
+ssh usuario@192.168.56.10
+```
+
+Se puede automatizar en `~/.ssh/config` (apartado 5) para que `ssh servidor` llame y conecte en un solo paso:
+
+```text
+Host servidor
+    HostName 192.168.56.10
+    User usuario
+    ProxyCommand sh -c "knock %h 7000 8000 9000; sleep 1; exec nc %h %p"
+```
+
+### 7.8 Variantes con ufw y nftables
+
+Con **ufw** (documento 44) no se usa `iptables-persistent`: basta con la política de denegar la entrada, sin regla que permita SSH, y estas órdenes en `knockd.conf`:
+
+```ini
+    start_command = /usr/sbin/ufw insert 1 allow from %IP% to any port 22 proto tcp
+    stop_command  = /usr/sbin/ufw delete allow from %IP% to any port 22 proto tcp
+```
+
+`ufw insert 1` necesita que ya exista alguna regla (por ejemplo, la de otro servicio). Con **nftables** es habitual usar un conjunto con caducidad, de modo que no hace falta `stop_command`:
+
+```text
+table inet filtro {
+    set llamadas { type ipv4_addr; flags timeout; }
+    chain entrada {
+        type filter hook input priority 0; policy accept;
+        ct state established,related accept
+        tcp dport 22 ip saddr @llamadas accept
+        tcp dport 22 drop
+    }
+}
+```
+
+```ini
+    command = /usr/sbin/nft add element inet filtro llamadas { %IP% timeout 15s }
+```
+
+### 7.9 Comprobación y diagnóstico
+
+| Paso | Orden | Resultado esperado |
+|---|---|---|
+| Antes de llamar | `nmap -Pn -p 22 192.168.56.10` | `filtered` |
+| Ver las llamadas | `sudo journalctl -u knockd -f` | `Stage 1`, `Stage 2`, `Stage 3`, `OPEN SESAME` |
+| Reglas tras llamar | `sudo iptables -L INPUT -n --line-numbers` | `ACCEPT` para la IP del cliente en la línea 1 |
+| Después del tiempo | la misma orden | La regla ha desaparecido |
+
+Para depurar, se detiene el servicio y se ejecuta en primer plano mostrando todo lo que ve: `sudo knockd -D -v -i enp0s8`.
+
+| Problema | Causa habitual |
+|---|---|
+| No aparece ninguna fase | Interfaz equivocada en `KNOCKD_OPTS`, o un cortafuegos intermedio o el NAT no deja pasar esos puertos. |
+| Aparece `OPEN SESAME` pero no conecta | La regla se añadió con `-A` y queda detrás del `DROP`. |
+| Se queda en la fase 1 o 2 | Las llamadas tardan más que `seq_timeout` o llegan desordenadas. |
+| Tras reiniciar el puerto está abierto | Las reglas no se guardaron con `netfilter-persistent save`. |
+
+### 7.10 Limitaciones y recomendaciones
+
+- La secuencia se puede **capturar y repetir**. `knockd` admite secuencias de un solo uso (`one_time_sequences`), y **fwknop** (*Single Packet Authorization*) resuelve el problema con un único paquete cifrado y firmado.
+- Si `knockd` se detiene, **nadie podrá abrir el puerto**: hay que conservar el acceso por consola o permitir siempre SSH desde una red de administración.
+- Algunas redes bloquean la salida a puertos poco comunes, lo que impide llamar desde ellas.
+- Combinado con claves, `AllowGroups` y fail2ban es una defensa muy eficaz contra los ataques automatizados.
+
+---
+
+## 8. Túneles SSH y reenvío de puertos
 
 La sección 1 adelantaba que SSH puede usarse como "una VPN ligera". Esa capacidad son los **túneles SSH** o **reenvío de puertos** (*port forwarding*): la conexión cifrada que ya hemos establecido con un servidor se aprovecha para transportar **otro** tráfico de red por dentro, de forma segura. Es una de las funciones más potentes de SSH y, a la vez, una de las menos conocidas, porque en línea de comandos se activa con una sola opción que pasa desapercibida.
 
@@ -965,7 +1513,7 @@ Hay tres modalidades, que se corresponden con tres opciones del comando `ssh`:
 | `-R` | Reenvío **remoto** | Un puerto del **servidor** se conecta, por el túnel, a un servicio de mi equipo. |
 | `-D` | Reenvío **dinámico** | Convierte SSH en un **proxy SOCKS**: todo el tráfico que se le envíe sale a la red por el servidor. |
 
-### 7.1 Reenvío local (`-L`)
+### 8.1 Reenvío local (`-L`)
 
 Es el más utilizado. La sintaxis es `ssh -L puerto_local:destino:puerto_destino usuario@servidor`, donde el `destino` se interpreta **desde el punto de vista del servidor**.
 
@@ -987,7 +1535,7 @@ Aquí el puente es la única máquina accesible, y el túnel nos da acceso al pu
 
 > **Nota:** Por defecto, el puerto local que abre `-L` solo escucha en el `localhost` de nuestro equipo, de modo que únicamente nosotros podemos usar el túnel. Es lo deseable casi siempre. Si se quisiera compartir el túnel con otros equipos de la red local, se antepondría una dirección: `ssh -L 0.0.0.0:8080:servidor-interno:80 ...`, algo que conviene hacer con cuidado por sus implicaciones de seguridad.
 
-### 7.2 Reenvío remoto (`-R`)
+### 8.2 Reenvío remoto (`-R`)
 
 Es el inverso del anterior: abre un puerto en el **servidor** que redirige hacia un servicio de **nuestro** equipo. La sintaxis es `ssh -R puerto_remoto:destino_local:puerto_local usuario@servidor`.
 
@@ -999,7 +1547,7 @@ usuario@debian:~$ ssh -R 9000:localhost:3000 usuario@servidor.publico
 
 Con esto, quien se conecte al puerto 9000 del servidor público llegará, por el túnel, al servicio que corre en el puerto 3000 de nuestro equipo.
 
-### 7.3 Reenvío dinámico (`-D`): un proxy SOCKS
+### 8.3 Reenvío dinámico (`-D`): un proxy SOCKS
 
 El túnel dinámico es el más versátil. En lugar de reenviar un puerto concreto a un destino fijo, convierte a SSH en un **proxy SOCKS** que decide el destino sobre la marcha según lo que le pida cada aplicación:
 
@@ -1009,7 +1557,7 @@ usuario@debian:~$ ssh -D 1080 usuario@servidor
 
 A partir de ahí, si se configura un navegador (u otra aplicación) para usar `localhost:1080` como proxy SOCKS, **toda su navegación** saldrá cifrada por el túnel y aparecerá en internet con la IP del servidor. Es la forma más sencilla de acceder de forma segura a los recursos internos de una red remota, o de proteger el tráfico cuando se está en una red no confiable.
 
-### 7.4 Opciones útiles para túneles
+### 8.4 Opciones útiles para túneles
 
 Cuando solo interesa el túnel y no una terminal, se combinan dos opciones ya vistas en el resumen de la sección siguiente:
 
@@ -1030,11 +1578,11 @@ usuario@debian:~$ ssh -fN -L 3306:localhost:3306 usuario@192.168.1.10
 
 ---
 
-## 8. Resumen: ssh, scp y sftp
+## 9. Resumen: ssh, scp y sftp
 
 OpenSSH proporciona en un mismo paquete el servicio (`sshd`) y los clientes de los tres protocolos que comparten el transporte seguro de SSH. Conviene tener clara la función de cada uno:
 
-### 8.1 ssh
+### 9.1 ssh
 
 _ssh_ (Secure Shell) es un protocolo y herramienta en Linux y otros sistemas operativos que permite realizar conexiones remotas seguras a otros sistemas. SSH cifra la conexión, protegiendo la transferencia de datos y la comunicación, lo que lo convierte en la opción preferida para administración remota de servidores, ejecución de comandos remotos, transferencia de archivos segura, y más.
 
@@ -1057,7 +1605,7 @@ Opciones comunes de ssh:
 | `-v` | Activa el modo de depuración (verboroso), útil para solucionar problemas de conexión. |
 | `-p puerto` | Indica el número de puerto al que se debe conectar. |
 
-### 8.2 scp
+### 9.2 scp
 
 _scp_ (Secure Copy Protocol) es una herramienta de línea de comandos en Linux y Unix que permite copiar archivos y directorios entre un sistema local y un servidor remoto, o entre dos servidores remotos, utilizando una conexión segura mediante SSH. scp cifra los datos en tránsito, protegiendo la transferencia de archivos frente a accesos no autorizados.
 
@@ -1093,7 +1641,7 @@ Opciones comunes de scp:
 | `-v` | Activa el modo verboroso para obtener información adicional sobre la transferencia (útil para depuración). |
 | `-p` | Preserva los permisos, marcas de tiempo y la propiedad del archivo o directorio al copiarlo al destino. Esto es útil cuando deseas mantener la integridad de los atributos del archivo original, como la hora de creación y modificación, permisos y el propietario. |
 
-### 8.3 sftp
+### 9.3 sftp
 
 _SFTP_ (SSH File Transfer Protocol) es un protocolo de transferencia de archivos que utiliza una conexión segura mediante SSH. A diferencia de FTP, SFTP cifra tanto la autenticación como la transmisión de datos, lo que lo hace adecuado para transferencias de archivos seguras en redes inseguras.
 
@@ -1134,13 +1682,13 @@ drwx------ 3 usuarioA usuarioA 4096 may 15 10:38 snap
 
 ---
 
-## 9. Práctica: los retos Bandit
+## 10. Práctica: los retos Bandit
 
 Para practicar SSH y los comandos básicos de la línea de órdenes de forma guiada, el *wargame* **OverTheWire Bandit** es un recurso excelente. Su resolución completa, de los niveles 0 a 33, se recoge en un documento aparte de estos apuntes: [Retos de SSH: OverTheWire Bandit](41_Retos_Bandit_OverTheWire.md).
 
 ---
 
-## 10. Uso de PuTTY como cliente SSH en Windows
+## 11. Uso de PuTTY como cliente SSH en Windows
 
 Todo lo visto hasta aquí se ha hecho desde una terminal de Linux, donde el cliente `ssh` viene de serie. Pero en muchos entornos reales el equipo desde el que administramos es un **Windows**, y ahí la herramienta clásica para conectarse por SSH es **PuTTY**: un cliente gratuito, ligero y que no necesita instalación. Aprender a manejarlo es útil porque es lo que encontraremos en la mayoría de las empresas, y porque su interfaz gráfica hace visibles y accesibles funciones de SSH que en línea de comandos pasan desapercibidas, como los túneles.
 
@@ -1156,7 +1704,7 @@ PuTTY no es un único programa, sino una **suite** de varias utilidades que conv
 
 > **Nota:** Todo lo que se explica en este apartado se apoya en los conceptos ya vistos: PuTTY no inventa nada nuevo, sino que pone una interfaz gráfica sobre el mismo protocolo SSH. El aviso de la clave del host es el `StrictHostKeyChecking` de la sección 3.1, las claves de PuTTYgen son las de la sección 3.4, y Pageant es el `ssh-agent`. Conviene tenerlo presente para reconocer cada pieza.
 
-### 10.1 Instalación
+### 11.1 Instalación
 
 PuTTY se descarga desde su página oficial, `https://www.putty.org`, que redirige al sitio del autor. Hay dos formas de obtenerlo:
 
@@ -1165,7 +1713,7 @@ PuTTY se descarga desde su página oficial, `https://www.putty.org`, que redirig
 
 > **Advertencia:** PuTTY debe descargarse **siempre** de su web oficial. Es una herramienta tan popular que abundan las copias falsas en sitios de terceros y anuncios de buscadores, algunas modificadas para robar las credenciales que se teclean. Es un descuido con consecuencias graves: si el cliente SSH está troyanizado, todas las contraseñas de los servidores que administremos quedan comprometidas.
 
-### 10.2 Primera conexión paso a paso
+### 11.2 Primera conexión paso a paso
 
 Al abrir `putty.exe` aparece la ventana de configuración, organizada en un árbol de categorías a la izquierda (`Category`). Para una primera conexión sencilla:
 
@@ -1185,7 +1733,7 @@ Tras aceptar, se abre la terminal negra de PuTTY, que pide el usuario (`login as
 
 > **Nota:** Al pegar en la terminal de PuTTY se usa el **clic derecho del ratón** (o `Shift + Insert`), no `Ctrl + V`. Y para copiar basta con **seleccionar** el texto con el ratón: se copia automáticamente, sin necesidad de `Ctrl + C`.
 
-### 10.3 Guardar sesiones para no repetir datos
+### 11.3 Guardar sesiones para no repetir datos
 
 Teclear la dirección, el puerto y el usuario en cada conexión es tedioso. PuTTY permite **guardar sesiones** con toda su configuración, que es el equivalente gráfico del fichero `~/.ssh/config` de la sección 5.
 
@@ -1195,7 +1743,7 @@ Teclear la dirección, el puerto y el usuario en cada conexión es tedioso. PuTT
 
 A partir de entonces, para conectarse basta con hacer **doble clic** sobre el nombre guardado en la lista. Se pueden guardar tantas sesiones como servidores administremos.
 
-### 10.4 Ajustes recomendados
+### 11.4 Ajustes recomendados
 
 Dos ajustes que merece la pena configurar y guardar en cada sesión:
 
@@ -1204,7 +1752,7 @@ Dos ajustes que merece la pena configurar y guardar en cada sesión:
 
 > **Importante:** Cualquier cambio en las categorías (`Connection`, `Window`, etc.) hay que guardarlo **volviendo a `Session` y pulsando `Save`** sobre la sesión correspondiente. Si se cierra PuTTY sin guardar, los ajustes se pierden. Es el error más habitual al empezar.
 
-### 10.5 Autenticación por clave con PuTTYgen
+### 11.5 Autenticación por clave con PuTTYgen
 
 En la sección 3.4 vimos cómo autenticarse con un par de claves en lugar de con contraseña. En Windows, ese par de claves se genera con **PuTTYgen**, teniendo en cuenta que PuTTY usa un formato propio de clave privada, con extensión **`.ppk`** (*PuTTY Private Key*), distinto del formato de OpenSSH.
 
@@ -1241,7 +1789,7 @@ Una vez instalada la clave pública en el servidor, se le indica a PuTTY que use
 
 > **Nota:** El cliente `ssh` de PowerShell, en cambio, sí lee directamente las claves generadas con `ssh-keygen`, sin ninguna conversión. El formato `.ppk` solo lo necesitan PuTTY y sus utilidades `pscp` y `psftp`.
 
-### 10.6 Pageant: el agente de claves
+### 11.6 Pageant: el agente de claves
 
 Si la clave privada tiene *passphrase*, PuTTY la pedirá en cada conexión. Para introducirla una sola vez y que quede disponible en memoria está **Pageant**, el equivalente al `ssh-agent` de la sección 3.4.
 
@@ -1251,7 +1799,7 @@ Si la clave privada tiene *passphrase*, PuTTY la pedirá en cada conexión. Para
 
 A partir de ese momento, PuTTY (y también `pscp` y `psftp`) usarán la clave sin volver a pedir la contraseña, mientras Pageant siga abierto. Para que esté siempre disponible se puede añadir Pageant al inicio de Windows, indicándole que cargue la clave automáticamente.
 
-### 10.7 Transferencia de ficheros: pscp y psftp
+### 11.7 Transferencia de ficheros: pscp y psftp
 
 La suite incluye los equivalentes de `scp` y `sftp` para usarlos desde la línea de órdenes de Windows (`cmd` o PowerShell). La sintaxis es casi idéntica a la de sus hermanos de Linux vistos en las secciones 4 y 8.
 
@@ -1283,7 +1831,7 @@ psftp> bye             # cierra la sesion
 
 > **Recuerda:** La diferencia clave de una sesión `sftp`/`psftp` es que se trabaja con **dos directorios a la vez**: el remoto y el local. Los comandos normales (`ls`, `cd`) actúan sobre el servidor, y los mismos precedidos de `l` (`lls`, `lcd`) actúan sobre el equipo local. `put` sube y `get` descarga.
 
-### 10.8 El verdadero potencial: túneles SSH (reenvío de puertos)
+### 11.8 El verdadero potencial: túneles SSH (reenvío de puertos)
 
 Aquí es donde PuTTY deja de ser "un programa para abrir una terminal negra" y muestra por qué SSH es una herramienta tan potente. Un **túnel SSH** aprovecha la conexión cifrada ya establecida para transportar **otro** tráfico de red por dentro, de forma segura. Es la función que la sección 1 anunciaba como "una VPN ligera".
 
@@ -1316,7 +1864,7 @@ usuario@debian:~$ ssh -L 3306:localhost:3306 usuario@192.168.1.10
 
 > **Recuerda:** Un túnel solo vive mientras la conexión SSH que lo transporta está abierta. Al cerrar PuTTY, el túnel desaparece. Es la mejor manera de que los alumnos "descubran el potencial" de SSH: comprobar en vivo que un servicio inaccesible desde la red se vuelve accesible a través del túnel, y deja de serlo al cerrar la sesión.
 
-### 10.9 Alternativa moderna: el cliente ssh de Windows
+### 11.9 Alternativa moderna: el cliente ssh de Windows
 
 Conviene que los alumnos sepan que, desde Windows 10, el sistema incluye de fábrica un **cliente OpenSSH nativo**, el mismo `ssh` que en Linux, ejecutable desde `cmd` o PowerShell. Para una conexión rápida ya no es imprescindible PuTTY:
 
