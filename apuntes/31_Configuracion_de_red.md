@@ -27,6 +27,8 @@
    10. [Comando getent](#410-comando-getent)
    11. [Comando nmap](#411-comando-nmap)
 5. [Configuración de proxy en Debian](#5-configuración-de-proxy-en-debian)
+   1. [Variables de entorno del proxy](#51-variables-de-entorno-del-proxy)
+   2. [Certificados del proxy y el error `SEC_ERROR_UNKNOWN_ISSUER`](#52-certificados-del-proxy-y-el-error-sec_error_unknown_issuer)
 
 ---
 
@@ -435,6 +437,8 @@ nmap -v -A 192.168.1.125
 
 ## 5. Configuración de proxy en Debian
 
+### 5.1 Variables de entorno del proxy
+
 Para configurar un proxy global en el sistema se pueden declarar variables de entorno en un archivo dedicado, como `/etc/profile.d/proxy.sh`.
 
 ```bash
@@ -471,3 +475,78 @@ source /etc/profile.d/proxy.sh
 > Acquire::http::Proxy  "http://xx.xx.xx.xx:yyyy/";
 > Acquire::https::Proxy "http://xx.xx.xx.xx:yyyy/";
 > ```
+
+### 5.2 Certificados del proxy y el error `SEC_ERROR_UNKNOWN_ISSUER`
+
+Cuando el proxy del aula (o el antivirus del equipo anfitrión) inspecciona el tráfico **HTTPS**, es muy habitual que en la máquina virtual el navegador bloquee las páginas con el error **`SEC_ERROR_UNKNOWN_ISSUER`** («emisor desconocido»). No es un virus ni un fallo: es la seguridad de HTTPS funcionando. En este apartado se explica por qué ocurre y cómo resolverlo instalando el certificado del proxy.
+
+**Qué es un certificado y por qué aparece el error**
+
+Cuando una web usa `https://`, pasan dos cosas: el tráfico va **cifrado** (nadie que escuche la red lo puede leer) y el servidor se **autentica** (demuestra que es quien dice ser). Para autenticarse, el servidor enseña su **certificado digital**, que es como su DNI. Nos fiamos de ese «DNI» porque lo ha firmado una **Autoridad de Certificación (CA)** de confianza (DigiCert, Let's Encrypt, GlobalSign...), igual que nos fiamos de un DNI porque lo emite el Estado y no está impreso en casa. El navegador trae de fábrica una lista de CA en las que confía.
+
+Un proxy que inspecciona HTTPS actúa como un intermediario (*man-in-the-middle* legítimo):
+
+1. El proxy abre la conexión real con la web (por ejemplo `www.google.com`) y comprueba que es segura.
+2. Como el proxy no tiene la clave privada de Google, **fabrica al vuelo un certificado** para `www.google.com` y lo firma con **su propia CA** (la CA raíz del centro o del antivirus).
+3. El equipo anfitrión (Windows) **ya tiene instalada esa CA** en su lista de confianza, así que navega sin avisos.
+4. La máquina virtual Linux es un sistema recién instalado: **no conoce la CA del proxy**. Al ver que el certificado de Google está firmado por un emisor desconocido, el navegador bloquea la página. De ahí el error.
+
+La solución es **decirle a la máquina virtual que confíe en la CA del proxy**, instalando su certificado.
+
+> **Advertencia:** Instalar una CA hace que el sistema confíe en **todos** los certificados que esa CA firme. Hazlo solo con la CA del proxy de tu organización, que es de confianza. Nunca instales una CA de origen desconocido: quien controle su clave privada podría descifrar e impersonar cualquier web que visites.
+
+**Clave pública y clave privada: dos tipos de certificado distintos**
+
+Es importante no confundir dos cosas que el navegador trata por separado, porque es el origen de un error típico al importar:
+
+| Tipo | ¿Incluye clave privada? | Para qué sirve | Dónde se instala |
+|---|:-:|---|---|
+| Certificado de **Autoridad (CA)** | No, solo la parte pública | Confiar en los certificados que esa CA firma (verificar webs) | Almacén de **Autoridades** |
+| Certificado **personal** | Sí (obligatorio) | Identificarte tú (firmar documentos, trámites con la FNMT o el DNIe) | **Tus** certificados |
+
+El certificado del proxy es una **CA**: solo lleva la parte pública, porque solo sirve para *verificar*, no para *identificarnos*. Si se intenta importar en la sección de certificados personales, el navegador lo rechaza con un mensaje del tipo «no posee la clave privada correspondiente», porque un certificado personal exige demostrar la propiedad con una clave privada secreta. Por eso hay que importarlo en **Autoridades**.
+
+**Paso 1: obtener el certificado de la CA del proxy**
+
+Desde el propio navegador de la máquina virtual (Firefox), en la página del error:
+
+1. Pulsa **Avanzado → Ver el certificado del sitio**.
+2. Arriba se muestra la cadena de certificados. Selecciona el de **más a la derecha**: es la CA raíz, es decir, el emisor (el nombre del firewall del centro o del antivirus).
+3. En la sección **Varios**, descarga el fichero con **PEM (cert)**.
+
+> **Nota:** PEM es un formato de texto para certificados (empieza por `-----BEGIN CERTIFICATE-----`). Un fichero `.pem` o `.crt` de una CA contiene **solo la clave pública**, así que se puede compartir sin riesgo. Lo que nunca se comparte es la clave privada.
+
+**Paso 2: confiar en la CA dentro de Firefox**
+
+Firefox tiene su **propio** almacén de certificados, independiente del sistema:
+
+1. Menú **≡ → Ajustes → Privacidad y seguridad**.
+2. En la sección **Certificados**, pulsa **Ver certificados...**.
+3. Ve a la pestaña **Autoridades** (no a «Sus certificados»).
+4. **Importar...** y elige el fichero descargado.
+5. Marca **«Confiar en esta CA para identificar sitios web»** y acepta.
+
+Tras esto, Firefox deja de mostrar el error, porque ya reconoce al emisor.
+
+**Paso 3 (recomendado): instalar la CA en todo el sistema Linux**
+
+El almacén de Firefox no lo usan ni la terminal ni otros programas. Si quieres que también funcionen `apt`, `curl`, `wget`, `git` y navegadores como Chromium, hay que instalar la CA en el **almacén del sistema**. En Debian/Ubuntu, los certificados de CA locales van en `/usr/local/share/ca-certificates/` y **deben tener extensión `.crt`**:
+
+```bash
+usuario@debian:~$ sudo cp ca-aula.pem /usr/local/share/ca-certificates/ca-aula.crt
+usuario@debian:~$ sudo update-ca-certificates
+Updating certificates in /etc/ssl/certs...
+1 added, 0 removed; done.
+```
+
+`update-ca-certificates` lee los ficheros de ese directorio y regenera el paquete de confianza del sistema (`/etc/ssl/certs/ca-certificates.crt`). A partir de ahí, las herramientas de línea de comandos confían en la CA del proxy.
+
+> **Importante:** El fichero **tiene que acabar en `.crt`**, aunque el contenido sea PEM. `update-ca-certificates` ignora los `.pem` de ese directorio. El contenido no cambia: solo se renombra la extensión al copiarlo, como en el ejemplo.
+
+> **Nota:** Para que Firefox confíe directamente en las CA del sistema (y ahorrarte el paso 2), escribe `about:config` en la barra de direcciones y pon **`security.enterprise_roots.enabled`** en **`true`**. Con eso, Firefox lee también el almacén de Linux.
+
+**Resumen**
+
+- El error `SEC_ERROR_UNKNOWN_ISSUER` aparece porque la VM no conoce la CA del proxy que inspecciona el HTTPS; en Windows no sale porque esa CA ya está instalada.
+- Se arregla instalando el **certificado público** de esa CA: en **Autoridades** de Firefox (paso 2) y/o en el **almacén del sistema** con `update-ca-certificates` (paso 3).
+- Para **verificar** webs y CA basta la clave **pública**; la clave **privada** solo hace falta cuando el que se identifica eres tú (certificados personales).
