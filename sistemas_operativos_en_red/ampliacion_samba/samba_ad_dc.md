@@ -283,7 +283,7 @@ root@lserver1:~# systemctl status samba-ad-dc
      Active: active (running) since lun 2026-10-06 13:05:12 CEST; 4s ago
 ```
 
-> **Nota:** El escenario original solo **para** `smbd` y `nmbd`. Aquí además se **enmascaran** ([documento 29](../../apuntes/29_Iniciadores_del_sistema_SysVinit_Systemd_Upstart.md) y [tarea 4.2](../../apuntes/tareas/tarea4.2/4.2_tarea.md)), igual que `winbind`, para que ningún reinicio ni actualización de paquetes los vuelva a arrancar: ocuparían los mismos puertos que `samba-ad-dc` y el controlador de dominio fallaría. El servicio `winbind` independiente sobra porque `samba-ad-dc` ya incluye su propio `winbindd`.
+> **Nota:** El escenario original solo **para** `smbd` y `nmbd`. Aquí además se **enmascaran** ([documento 29](../../apuntes/29_Iniciadores_del_sistema_SysVinit_Systemd_Upstart.md) y [tarea 4.2](../../apuntes/tareas/bloque-4-sysvinit-y-systemd/tarea4.2/4.2_tarea.md)), igual que `winbind`, para que ningún reinicio ni actualización de paquetes los vuelva a arrancar: ocuparían los mismos puertos que `samba-ad-dc` y el controlador de dominio fallaría. El servicio `winbind` independiente sobra porque `samba-ad-dc` ya incluye su propio `winbindd`.
 
 | Servidor independiente: `smbd` y `nmbd` | Controlador de dominio: `samba-ad-dc` |
 |---|---|

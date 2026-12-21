@@ -125,66 +125,72 @@ Linux es conocido por su **seguridad, estabilidad y flexibilidad**, característ
 
 ## Tareas de Linux
 
-### Repaso de comandos
+### Bloque 0 · Primeros pasos
 
 | | Tarea | Enunciado | Solución |
 |:-:|---|:-:|:-:|
-| 0.1 | Repaso de comandos 1 | [Ver](./apuntes/tareas/tarea0.1/0.1_tarea.md) | [Ver](./apuntes/tareas/tarea0.1/0.1_solucion.md) |
-| 0.2 | Repaso de comandos 2 | [Ver](./apuntes/tareas/tarea0.2/0.2_tarea.md) | [Ver](./apuntes/tareas/tarea0.2/0.2_solucion.md) |
-| 0.3 | Repaso de comandos 3 | [Ver](./apuntes/tareas/tarea0.3/0.3_tarea.md) | [Ver](./apuntes/tareas/tarea0.3/0.3_solucion.md) |
-| 0.4 | Repaso de comandos 4 | [Ver](./apuntes/tareas/tarea0.4/0.4_tarea.md) | [Ver](./apuntes/tareas/tarea0.4/0.4_solucion.md) |
-| 0.5 | Repaso de comandos 5 | [Ver](./apuntes/tareas/tarea0.5/0.5_tarea.md) | [Ver](./apuntes/tareas/tarea0.5/0.5_solucion.md) |
+| 0.1 | Repaso de comandos 1 | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.1/0.1_tarea.md) | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.1/0.1_solucion.md) |
+| 0.2 | Repaso de comandos 2 | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.2/0.2_tarea.md) | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.2/0.2_solucion.md) |
+| 0.3 | Repaso de comandos 3 | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.3/0.3_tarea.md) | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.3/0.3_solucion.md) |
+| 0.4 | Repaso de comandos 4 | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.4/0.4_tarea.md) | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.4/0.4_solucion.md) |
+| 0.5 | Repaso de comandos 5 | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.5/0.5_tarea.md) | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.5/0.5_solucion.md) |
+| 0.6 | Entorno gráfico de Ubuntu | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.6/0.6_tarea.md) | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.6/0.6_solucion.md) |
+| 0.7 | Gestión de ficheros y directorios en la terminal | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.7/0.7_tarea.md) | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.7/0.7_solucion.md) |
+| 0.8 | Comandos del sistema y procesamiento de texto | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.8/0.8_tarea.md) | [Ver](./apuntes/tareas/bloque-0-primeros-pasos/tarea0.8/0.8_solucion.md) |
 
-### Comandos y software
+### Bloque 1 · Comandos, texto y administración del sistema
 
-| | Tarea | Enunciado | Solución |
-|:-:|---|:-:|:-:|
-| 1.1 | Creación de una copia de seguridad de los datos | [Ver](./apuntes/tareas/tarea1.1/1.1_tarea.md) | [Ver](./apuntes/tareas/tarea1.1/1.1_solucion.md) |
-| 1.2 | Administración de procesos y trabajos en segundo plano | [Ver](./apuntes/tareas/tarea1.2/1.2_tarea.md) | [Ver](./apuntes/tareas/tarea1.2/1.2_solucion.md) |
-| 1.3 | Manipulación y extracción de información en listados de archivos | [Ver](./apuntes/tareas/tarea1.3/1.3_tarea.md) | [Ver](./apuntes/tareas/tarea1.3/1.3_solucion.md) |
-| 1.4 | Creación de un shell restringido | [Ver](./apuntes/tareas/tarea1.4/1.4_tarea.md) | [Ver](./apuntes/tareas/tarea1.4/1.4_solucion.md) |
-| 1.5 | Gestión de módulos del núcleo | [Ver](./apuntes/tareas/tarea1.5/1.5_tarea.md) | [Ver](./apuntes/tareas/tarea1.5/1.5_solucion.md) |
-| 1.6 | Instalación de software en el sistema: Webmin | [Ver](./apuntes/tareas/tarea1.6/1.6_tarea.md) | [Ver](./apuntes/tareas/tarea1.6/1.6_solucion.md) |
-| 1.7 | Formateo, búsqueda y procesamiento avanzado de texto | [Ver](./apuntes/tareas/tarea1.7/1.7_tarea.md) | [Ver](./apuntes/tareas/tarea1.7/1.7_solucion.md) |
-
-### Almacenamiento y sistemas de ficheros
+Las tres primeras tratan ficheros y texto; las cuatro últimas, administración del sistema.
 
 | | Tarea | Enunciado | Solución |
 |:-:|---|:-:|:-:|
-| 2.1 | Práctica de particionado | [Ver](./apuntes/tareas/tarea2.1/2.1_tarea.md) | [Ver](./apuntes/tareas/tarea2.1/2.1_solucion.md) |
-| 2.2 | Configuración de un RAID 5 con mdadm | [Ver](./apuntes/tareas/tarea2.2/2.2_tarea.md) | [Ver](./apuntes/tareas/tarea2.2/2.2_solucion.md) |
-| 2.3 | Montado de un sistema de ficheros con chroot | [Ver](./apuntes/tareas/tarea2.3/2.3_tarea.md) | [Ver](./apuntes/tareas/tarea2.3/2.3_solucion.md) |
+| 1.1 | Creación de una copia de seguridad de los datos | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.1/1.1_tarea.md) | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.1/1.1_solucion.md) |
+| 1.2 | Manipulación y extracción de información en listados de archivos | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.2/1.2_tarea.md) | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.2/1.2_solucion.md) |
+| 1.3 | Formateo, búsqueda y procesamiento avanzado de texto | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.3/1.3_tarea.md) | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.3/1.3_solucion.md) |
+| 1.4 | Administración de procesos y trabajos en segundo plano | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.4/1.4_tarea.md) | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.4/1.4_solucion.md) |
+| 1.5 | Gestión de módulos del núcleo | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.5/1.5_tarea.md) | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.5/1.5_solucion.md) |
+| 1.6 | Instalación de software en el sistema: Webmin | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.6/1.6_tarea.md) | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.6/1.6_solucion.md) |
+| 1.7 | Creación de un shell restringido | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.7/1.7_tarea.md) | [Ver](./apuntes/tareas/bloque-1-comandos-texto-y-administracion/tarea1.7/1.7_solucion.md) |
 
-### Usuarios y permisos
-
-| | Tarea | Enunciado | Solución |
-|:-:|---|:-:|:-:|
-| 3.1 | Práctica de permisos y ACL | [Ver](./apuntes/tareas/tarea3.1/3.1_tarea.md) | [Ver](./apuntes/tareas/tarea3.1/3.1_solucion.md) |
-| 3.2 | Creación de usuarios y grupos | [Ver](./apuntes/tareas/tarea3.2/3.2_tarea.md) | [Ver](./apuntes/tareas/tarea3.2/3.2_solucion.md) |
-| 3.3 | Uso de loginctl para supervisar sesiones y usuarios conectados | [Ver](./apuntes/tareas/tarea3.3/3.3_tarea.md) | [Ver](./apuntes/tareas/tarea3.3/3.3_solucion.md) |
-
-### SysVinit y systemd
+### Bloque 2 · Almacenamiento y sistemas de ficheros
 
 | | Tarea | Enunciado | Solución |
 |:-:|---|:-:|:-:|
-| 4.1 | Iniciar un servicio en SysVinit | [Ver](./apuntes/tareas/tarea4.1/4.1_tarea.md) | [Ver](./apuntes/tareas/tarea4.1/4.1_solucion.md) |
-| 4.2 | Gestión de servicios con systemd | [Ver](./apuntes/tareas/tarea4.2/4.2_tarea.md) | [Ver](./apuntes/tareas/tarea4.2/4.2_solucion.md) |
-| 4.3 | Instalación de Apache Tomcat como servicio de systemd | [Ver](./apuntes/tareas/tarea4.3/4.3_tarea.md) | [Ver](./apuntes/tareas/tarea4.3/4.3_solucion.md) |
+| 2.1 | Práctica de particionado | [Ver](./apuntes/tareas/bloque-2-almacenamiento-y-sistemas-de-ficheros/tarea2.1/2.1_tarea.md) | [Ver](./apuntes/tareas/bloque-2-almacenamiento-y-sistemas-de-ficheros/tarea2.1/2.1_solucion.md) |
+| 2.2 | Configuración de un RAID 5 con mdadm | [Ver](./apuntes/tareas/bloque-2-almacenamiento-y-sistemas-de-ficheros/tarea2.2/2.2_tarea.md) | [Ver](./apuntes/tareas/bloque-2-almacenamiento-y-sistemas-de-ficheros/tarea2.2/2.2_solucion.md) |
+| 2.3 | Montado de un sistema de ficheros con chroot | [Ver](./apuntes/tareas/bloque-2-almacenamiento-y-sistemas-de-ficheros/tarea2.3/2.3_tarea.md) | [Ver](./apuntes/tareas/bloque-2-almacenamiento-y-sistemas-de-ficheros/tarea2.3/2.3_solucion.md) |
 
-### SSH y SCP
-
-| | Tarea | Enunciado | Solución |
-|:-:|---|:-:|:-:|
-| 5.1 | SSH y SCP | [Ver](./apuntes/tareas/tarea5.1/5.1_tarea.md) | [Ver](./apuntes/tareas/tarea5.1/5.1_solucion.md) |
-| 5.2 | Autenticación por clave pública y securización del servidor SSH | [Ver](./apuntes/tareas/tarea5.2/5.2_tarea.md) | [Ver](./apuntes/tareas/tarea5.2/5.2_solucion.md) |
-
-### Redes
+### Bloque 3 · Usuarios y permisos
 
 | | Tarea | Enunciado | Solución |
 |:-:|---|:-:|:-:|
-| 6.1 | Configuración de red | [Ver](./apuntes/tareas/tarea6.1/6.1_tarea.md) | [Ver](./apuntes/tareas/tarea6.1/6.1_solucion.md) |
-| 6.2 | Cortafuegos perimetral con iptables | [Ver](./apuntes/tareas/tarea6.2/6.2_tarea.md) | [Ver](./apuntes/tareas/tarea6.2/6.2_solucion.md) |
-| 6.3 | Repaso de configuración de red | [Ver](./apuntes/tareas/tarea6.3/6.3_tarea.md) | [Ver](./apuntes/tareas/tarea6.3/6.3_solucion.md) |
+| 3.1 | Práctica de permisos y ACL | [Ver](./apuntes/tareas/bloque-3-usuarios-y-permisos/tarea3.1/3.1_tarea.md) | [Ver](./apuntes/tareas/bloque-3-usuarios-y-permisos/tarea3.1/3.1_solucion.md) |
+| 3.2 | Creación de usuarios y grupos | [Ver](./apuntes/tareas/bloque-3-usuarios-y-permisos/tarea3.2/3.2_tarea.md) | [Ver](./apuntes/tareas/bloque-3-usuarios-y-permisos/tarea3.2/3.2_solucion.md) |
+| 3.3 | Uso de loginctl para supervisar sesiones y usuarios conectados | [Ver](./apuntes/tareas/bloque-3-usuarios-y-permisos/tarea3.3/3.3_tarea.md) | [Ver](./apuntes/tareas/bloque-3-usuarios-y-permisos/tarea3.3/3.3_solucion.md) |
+| 3.4 | Usuarios, grupos y permisos | [Ver](./apuntes/tareas/bloque-3-usuarios-y-permisos/tarea3.4/3.4_tarea.md) | [Ver](./apuntes/tareas/bloque-3-usuarios-y-permisos/tarea3.4/3.4_solucion.md) |
+
+### Bloque 4 · SysVinit y systemd
+
+| | Tarea | Enunciado | Solución |
+|:-:|---|:-:|:-:|
+| 4.1 | Iniciar un servicio en SysVinit | [Ver](./apuntes/tareas/bloque-4-sysvinit-y-systemd/tarea4.1/4.1_tarea.md) | [Ver](./apuntes/tareas/bloque-4-sysvinit-y-systemd/tarea4.1/4.1_solucion.md) |
+| 4.2 | Gestión de servicios con systemd | [Ver](./apuntes/tareas/bloque-4-sysvinit-y-systemd/tarea4.2/4.2_tarea.md) | [Ver](./apuntes/tareas/bloque-4-sysvinit-y-systemd/tarea4.2/4.2_solucion.md) |
+| 4.3 | Instalación de Apache Tomcat como servicio de systemd | [Ver](./apuntes/tareas/bloque-4-sysvinit-y-systemd/tarea4.3/4.3_tarea.md) | [Ver](./apuntes/tareas/bloque-4-sysvinit-y-systemd/tarea4.3/4.3_solucion.md) |
+
+### Bloque 5 · SSH y SCP
+
+| | Tarea | Enunciado | Solución |
+|:-:|---|:-:|:-:|
+| 5.1 | SSH y SCP | [Ver](./apuntes/tareas/bloque-5-ssh-y-scp/tarea5.1/5.1_tarea.md) | [Ver](./apuntes/tareas/bloque-5-ssh-y-scp/tarea5.1/5.1_solucion.md) |
+| 5.2 | Autenticación por clave pública y securización del servidor SSH | [Ver](./apuntes/tareas/bloque-5-ssh-y-scp/tarea5.2/5.2_tarea.md) | [Ver](./apuntes/tareas/bloque-5-ssh-y-scp/tarea5.2/5.2_solucion.md) |
+
+### Bloque 6 · Redes
+
+| | Tarea | Enunciado | Solución |
+|:-:|---|:-:|:-:|
+| 6.1 | Configuración de red | [Ver](./apuntes/tareas/bloque-6-redes/tarea6.1/6.1_tarea.md) | [Ver](./apuntes/tareas/bloque-6-redes/tarea6.1/6.1_solucion.md) |
+| 6.2 | Cortafuegos perimetral con iptables | [Ver](./apuntes/tareas/bloque-6-redes/tarea6.2/6.2_tarea.md) | [Ver](./apuntes/tareas/bloque-6-redes/tarea6.2/6.2_solucion.md) |
+| 6.3 | Repaso de configuración de red | [Ver](./apuntes/tareas/bloque-6-redes/tarea6.3/6.3_tarea.md) | [Ver](./apuntes/tareas/bloque-6-redes/tarea6.3/6.3_solucion.md) |
 
 ---
 
@@ -297,7 +303,7 @@ flowchart LR
 
     AP --> AP1["NN_Tema.md<br/>los apuntes, numerados"]
     AP --> AP2["Cuestionarios.md<br/>preguntas tipo test"]
-    AP --> AT(["tareas/tareaX.Y/"])
+    AP --> AT(["tareas/bloque-N-tema/<br/>tareaX.Y/"])
     AT --> AT1["X.Y_tarea.md<br/>enunciado"]
     AT --> AT2["X.Y_solucion.md<br/>solución"]
     AT --> AT3(["recursos/<br/>ficheros de apoyo"])
