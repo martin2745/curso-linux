@@ -259,9 +259,9 @@ Las tres primeras tratan ficheros y texto; las cuatro últimas, administración 
 
 | | Tarea | Enunciado | Solución |
 |:-:|---|:-:|:-:|
-| 7.1 | Directorio LDAP y cliente Linux con SSSD | [Ver](./sistemas_operativos_en_red/tareas/tarea7.1/7.1_tarea.md) | [Ver](./sistemas_operativos_en_red/tareas/tarea7.1/7.1_solucion.md) |
-| 7.2 | Servidor de ficheros NFS con Kerberos | [Ver](./sistemas_operativos_en_red/tareas/tarea7.2/7.2_tarea.md) | [Ver](./sistemas_operativos_en_red/tareas/tarea7.2/7.2_solucion.md) |
-| 7.3 | Servidor Samba independiente para clientes Linux y Windows | [Ver](./sistemas_operativos_en_red/tareas/tarea7.3/7.3_tarea.md) | [Ver](./sistemas_operativos_en_red/tareas/tarea7.3/7.3_solucion.md) |
+| 7.1 | Directorio LDAP y cliente Linux con SSSD | [Ver](./sistemas_operativos_en_red/tareas/bloque-directorio-y-comparticion-de-ficheros/tarea7.1/7.1_tarea.md) | [Ver](./sistemas_operativos_en_red/tareas/bloque-directorio-y-comparticion-de-ficheros/tarea7.1/7.1_solucion.md) |
+| 7.2 | Servidor de ficheros NFS con Kerberos | [Ver](./sistemas_operativos_en_red/tareas/bloque-directorio-y-comparticion-de-ficheros/tarea7.2/7.2_tarea.md) | [Ver](./sistemas_operativos_en_red/tareas/bloque-directorio-y-comparticion-de-ficheros/tarea7.2/7.2_solucion.md) |
+| 7.3 | Servidor Samba independiente para clientes Linux y Windows | [Ver](./sistemas_operativos_en_red/tareas/bloque-directorio-y-comparticion-de-ficheros/tarea7.3/7.3_tarea.md) | [Ver](./sistemas_operativos_en_red/tareas/bloque-directorio-y-comparticion-de-ficheros/tarea7.3/7.3_solucion.md) |
 
 ### Ampliación
 
@@ -316,7 +316,7 @@ flowchart LR
 
     SO --> SO1["NN_tema.md<br/>LDAP, NFS, Kerberos y Samba"]
     SO --> SO2(["Active-Directory-Samba/<br/>serie sobre Samba AD"])
-    SO --> SO3(["tareas/tareaX.Y/<br/>enunciado y solución"])
+    SO --> SO3(["tareas/bloque-tema/<br/>tareaX.Y/"])
 
     IMG --> IMG1["capturas y esquemas"]
     LIB --> LIB1["bibliografía de consulta"]
